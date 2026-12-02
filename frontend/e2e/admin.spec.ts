@@ -1,0 +1,161 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+
+type Row = Record<string, unknown>;
+
+function row(over: Row = {}): Row {
+  return {
+    id: 1,
+    label: "ESP",
+    status: "draft",
+    source_url: "https://example.org/esp",
+    verified_on: null,
+    basis: null,
+    blocked_by: [],
+    ...over,
+  };
+}
+
+async function json(page: Page, pattern: string, handler: (req: { method: string; url: string; headers: Record<string, string>; body: unknown }) => { status: number; body: unknown }) {
+  await page.route(pattern, (route) => {
+    const r = route.request();
+    if (r.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    const out = handler({ method: r.method(), url: r.url(), headers: r.headers(), body: r.postData() ? r.postDataJSON() : null });
+    return route.fulfill({ status: out.status, contentType: "application/json", headers: CORS, body: JSON.stringify(out.body) });
+  });
+}
+
+async function login(page: Page, path = "/admin") {
+  await page.goto(path);
+  await page.getByLabel("Clé d'administration").fill("secret");
+  await page.getByRole("button", { name: "Entrer" }).click();
+}
+
+test("asks for key and lists drafts", async ({ page }) => {
+  const seen: string[] = [];
+  await json(page, "**/api/admin/entries**", (req) => {
+    seen.push(`${req.url}|${req.headers["x-admin-key"]}`);
+    return { status: 200, body: [row({ label: "ESP" }), row({ id: 2, label: "SupNum" })] };
+  });
+  await page.goto("/admin");
+  await expect(page.locator("html[lang=fr]")).toHaveCount(1);
+  await expect(page.getByLabel("Clé d'administration")).toBeVisible();
+  await page.getByLabel("Clé d'administration").fill("secret");
+  await page.getByRole("button", { name: "Entrer" }).click();
+  await expect(page.getByText("SupNum")).toBeVisible();
+  await expect(page.getByText("ESP", { exact: true })).toBeVisible();
+  expect(seen[0]).toContain("table=institutions");
+  expect(seen[0]).toContain("status=draft");
+  expect(seen[0]).toContain("|secret");
+  expect(await page.evaluate(() => sessionStorage.getItem("admin-key"))).toBe("secret");
+  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await expect(page.getByLabel("Clé d'administration")).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("admin-key"))).toBeNull();
+});
+
+test("approve as estimate requires basis", async ({ page }) => {
+  let patch: { url: string; body: unknown } | undefined;
+  await json(page, "**/api/admin/**", (req) => {
+    if (req.method === "PATCH") {
+      patch = { url: req.url, body: req.body };
+      return { status: 200, body: row({ status: "estimate", basis: "Circulaire 2024", verified_on: "2026-12-02" }) };
+    }
+    return { status: 200, body: [row()] };
+  });
+  await login(page);
+  const estimate = page.getByRole("button", { name: "Approuver (estimation)" });
+  await expect(estimate).toBeDisabled();
+  await page.getByLabel("Base de l'estimation").fill("   ");
+  await expect(estimate).toBeDisabled();
+  await page.getByLabel("Base de l'estimation").fill("Circulaire 2024");
+  await expect(estimate).toBeEnabled();
+  await estimate.click();
+  expect(patch?.url).toContain("/api/admin/institutions/1");
+  expect(patch?.body).toMatchObject({ status: "estimate", basis: "Circulaire 2024" });
+  await expect(page.getByText("Estimation", { exact: true })).toBeVisible();
+  await expect(page.getByText("Vérifié le 2026-12-02")).toBeVisible();
+});
+
+test("approve as official sends status", async ({ page }) => {
+  let body: unknown;
+  await json(page, "**/api/admin/**", (req) => {
+    if (req.method === "PATCH") {
+      body = req.body;
+      return { status: 200, body: row({ status: "official" }) };
+    }
+    return { status: 200, body: [row()] };
+  });
+  await login(page);
+  await page.getByRole("button", { name: "Approuver (officiel)" }).click();
+  await expect(page.getByText("Officiel", { exact: true })).toBeVisible();
+  expect(body).toMatchObject({ status: "official" });
+});
+
+test("401 clears key and shows Clé invalide", async ({ page }) => {
+  await json(page, "**/api/admin/**", () => ({ status: 401, body: { detail: "Invalid admin key" } }));
+  await login(page);
+  await expect(page.getByText("Clé invalide")).toBeVisible();
+  await expect(page.getByLabel("Clé d'administration")).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("admin-key"))).toBeNull();
+});
+
+test("backend 422 messages are shown in French", async ({ page }) => {
+  let detail = "An estimate needs a basis (where the figure comes from).";
+  await json(page, "**/api/admin/**", (req) =>
+    req.method === "PATCH" ? { status: 422, body: { detail } } : { status: 200, body: [row()] },
+  );
+  await login(page);
+  await page.getByLabel("Base de l'estimation").fill("x");
+  await page.getByRole("button", { name: "Approuver (estimation)" }).click();
+  await expect(page.locator("p[role=alert]")).toHaveText("Une estimation doit indiquer sa base (d'où vient le chiffre).");
+  detail = "An approved entry needs a source link (http or https).";
+  await page.getByRole("button", { name: "Approuver (officiel)" }).click();
+  await expect(page.locator("p[role=alert]")).toHaveText("Une entrée approuvée doit avoir un lien source (http ou https).");
+  detail = "Autre message";
+  await page.getByRole("button", { name: "Approuver (officiel)" }).click();
+  await expect(page.locator("p[role=alert]")).toHaveText("Autre message");
+});
+
+test("blocked_by message renders and unsafe source is not a link", async ({ page }) => {
+  await json(page, "**/api/admin/**", () => ({
+    status: 200,
+    body: [row({ label: "P1", blocked_by: ["ESP", "SUPNUM"], source_url: "javascript:alert(1)" })],
+  }));
+  await login(page);
+  await expect(
+    page.getByText("Masqué pour les étudiants tant que ces éléments ne sont pas approuvés : ESP, SUPNUM"),
+  ).toBeVisible();
+  await expect(page.locator("a[href^='javascript']")).toHaveCount(0);
+});
+
+test("edit cutoff sends PATCH with score and status", async ({ page }) => {
+  let patch: { url: string; body: unknown } | undefined;
+  const cutoff = row({ id: 7, label: "ESP-INFO 2024 C", status: "estimate", basis: "Estimation", last_admitted_score: 12.5, year: 2024 });
+  await json(page, "**/api/admin/**", (req) => {
+    if (req.method === "PATCH") {
+      patch = { url: req.url, body: req.body };
+      return { status: 200, body: { ...cutoff, status: "official", last_admitted_score: 13.25, verified_on: "2026-12-02" } };
+    }
+    return { status: 200, body: [cutoff] };
+  });
+  await login(page, "/admin/cutoffs");
+  await expect(page.getByText("ESP-INFO 2024 C")).toBeVisible();
+  await page.getByLabel("Score").fill("abc");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.locator("p[role=alert]")).toHaveText("Score invalide (nombre entre 0 et 20).");
+  expect(patch).toBeUndefined();
+  await page.getByLabel("Score").fill("13,25");
+  await page.getByLabel("Statut").selectOption("official");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByText("Vérifié le 2026-12-02")).toBeVisible();
+  expect(patch?.url).toContain("/api/admin/cutoffs/7");
+  expect(patch?.body).toEqual({ status: "official", last_admitted_score: 13.25 });
+});
+
+test("nav links between admin pages", async ({ page }) => {
+  await json(page, "**/api/admin/**", () => ({ status: 200, body: [] }));
+  await login(page);
+  await page.getByRole("link", { name: "Seuils" }).click();
+  await expect(page).toHaveURL(/\/admin\/cutoffs$/);
+});

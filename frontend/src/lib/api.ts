@@ -63,7 +63,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, init); // throws TypeError on network failure
   if (!res.ok) {
     let detail: string | undefined;
