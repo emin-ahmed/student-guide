@@ -35,7 +35,7 @@ function result(over: Record<string, unknown>) {
     missing_grades: [],
     cutoffs: [
       { year: 2025, score: 14, status: "estimate", source_url: "https://example.org/c25", verified_on: "2025-06-01" },
-      { year: 2024, score: 13, status: "estimate", source_url: "javascript:alert(1)", verified_on: "2025-06-01" },
+      { year: 2024, score: 13, status: "official", source_url: "javascript:alert(1)", verified_on: "2024-07-02" },
     ],
     institution_contact: null,
     reason: "Votre moyenne dépasse les seuils récents.",
@@ -92,8 +92,14 @@ test("results render bands, years and disclaimer", async ({ page }) => {
   await expect(likely.getByText("Admission probable")).toBeVisible();
   await expect(likely.getByText("Votre score : 14.5 / 20 — résultats passés : 12–14")).toBeVisible();
   await expect(likely.getByText("2023–2025")).toBeVisible();
-  await expect(likely.getByText("Estimation", { exact: true })).toBeVisible();
-  await expect(likely.getByText("Vérifié le 2025-06-01")).toBeVisible();
+  const row25 = likely.locator('[data-cutoff-row="2025"]');
+  await expect(row25.getByText("Estimation", { exact: true })).toBeVisible();
+  await expect(row25.getByText("Vérifié le 2025-06-01")).toBeVisible();
+  await expect(row25).toContainText("14 / 20");
+  const row24 = likely.locator('[data-cutoff-row="2024"]');
+  await expect(row24.getByText("Officiel", { exact: true })).toBeVisible();
+  await expect(row24.getByText("Vérifié le 2024-07-02")).toBeVisible();
+  await expect(row24).toContainText("13 / 20");
   await expect(likely.getByText("Votre moyenne dépasse les seuils récents.")).toBeVisible();
   const link = likely.getByRole("link", { name: "https://example.org/prog" });
   await expect(link).toHaveAttribute("target", "_blank");
@@ -156,4 +162,36 @@ test("network failure shows localized error", async ({ page }) => {
   await page.route("**/api/orientation", (r) => r.abort());
   await fillAndSubmit(page);
   await expect(page.locator("fieldset [role=alert]")).toContainText("Impossible de joindre le serveur");
+});
+
+test("stale required-grades response is dropped after switching series", async ({ page }) => {
+  await page.route("**/api/bac-series", (r) => r.fulfill(json(["C", "D"])));
+  await page.route("**/api/required-grades**", async (r) => {
+    if (r.request().url().includes("bac_series=C")) {
+      await new Promise((res) => setTimeout(res, 1500));
+      return r.fulfill(json(["moyenne", "pc"]));
+    }
+    return r.fulfill(json(["moyenne", "math", "svt"]));
+  });
+  await page.goto("/fr/orientation");
+  const select = page.getByRole("combobox");
+  await select.selectOption("C");
+  await select.selectOption("D");
+  await expect(page.locator("input[data-grade]")).toHaveCount(3);
+  await page.waitForTimeout(2000); // let C's late response arrive
+  await expect(page.locator("input[data-grade]")).toHaveCount(3);
+  await expect(page.getByLabel("Mathématiques")).toBeVisible();
+  await expect(page.getByLabel("Physique-chimie")).toHaveCount(0);
+});
+
+test("emptied grade fields are not sent", async ({ page }) => {
+  const cap = await setup(page);
+  await page.goto("/fr/orientation");
+  await page.getByRole("combobox").selectOption("D");
+  await page.getByLabel("Moyenne générale").fill("12");
+  await page.getByLabel("Mathématiques").fill("15");
+  await page.getByLabel("Mathématiques").fill("");
+  await page.getByRole("button", { name: "Voir mes options" }).click();
+  await expect(page.getByText("Aucune formation")).toBeVisible();
+  expect((cap.body as { grades: object }).grades).toEqual({ moyenne: "12" });
 });

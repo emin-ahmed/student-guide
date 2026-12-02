@@ -46,6 +46,7 @@ export default function ResultCard({ result, locale, messages }: { result: Resul
   const hasCutoffs = result.score !== null && result.cutoff_min !== null && result.cutoff_max !== null;
   const range =
     result.cutoff_min === result.cutoff_max ? `${result.cutoff_min}` : `${result.cutoff_min}–${result.cutoff_max}`;
+  const cutoffRows = [...result.cutoffs].sort((a, b) => b.year - a.year);
   const links = [
     ...(isHttp(result.program_source_url) ? [result.program_source_url] : []),
     ...result.cutoffs.map((c) => c.source_url).filter(isHttp),
@@ -60,26 +61,30 @@ export default function ResultCard({ result, locale, messages }: { result: Resul
         <p className="mt-2 text-sm">
           {t.yourScore}
           {ar ? ": " : " : "}
-          {result.score} / 20 — {t.pastResults}
+          <bdi dir="ltr">{result.score} / 20</bdi> — {t.pastResults}
           {ar ? ": " : " : "}
-          {range}
+          <bdi dir="ltr">{range}</bdi>
         </p>
       )}
       {result.years_used.length > 0 && (
         <p className="text-sm text-gray-700">
           {t.yearsUsed}
           {ar ? ": " : " : "}
-          <span dir="ltr">{formatYears(result.years_used)}</span>
+          <bdi dir="ltr">{formatYears(result.years_used)}</bdi>
         </p>
       )}
-      {result.cutoff_status && (
-        <div className="mt-1">
-          <StatusBadge
-            status={result.cutoff_status}
-            verifiedOn={result.cutoffs.find((c) => c.verified_on)?.verified_on ?? result.verified_on}
-            messages={messages.sources}
-          />
-        </div>
+      {cutoffRows.length > 0 && (
+        <ul className="mt-2 space-y-1 text-sm">
+          {cutoffRows.map((c) => (
+            <li key={c.year} data-cutoff-row={c.year} className="flex flex-wrap items-center gap-2">
+              <bdi dir="ltr" className="font-medium">
+                {c.year}
+              </bdi>
+              <bdi dir="ltr">{c.score} / 20</bdi>
+              <StatusBadge status={c.status} verifiedOn={c.verified_on} messages={messages.sources} />
+            </li>
+          ))}
+        </ul>
       )}
       {result.reason && (
         <p data-reason className="mt-2 text-sm text-gray-900">

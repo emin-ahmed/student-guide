@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Locale, Messages } from "@/i18n";
 import { api, ApiError, getSessionId, type OrientationResponse } from "@/lib/api";
 import ResultCard, { subjectLabel } from "./ResultCard";
@@ -18,11 +18,16 @@ export default function OrientationForm({ locale, messages }: { locale: Locale; 
   const [error, setError] = useState<string | null>(null);
   const [response, setResponse] = useState<OrientationResponse | null>(null);
 
+  const seriesRef = useRef("");
+  const submitId = useRef(0);
+
   useEffect(() => {
     api.bacSeries().then(setSeriesList).catch(() => setLoadError(true));
   }, []);
 
   async function chooseSeries(code: string) {
+    seriesRef.current = code;
+    submitId.current++;
     setSeries(code);
     setGrades({});
     setRequired([]);
@@ -33,26 +38,31 @@ export default function OrientationForm({ locale, messages }: { locale: Locale; 
     setLoadingGrades(true);
     try {
       const keys = await api.requiredGrades(code);
+      if (seriesRef.current !== code) return; // stale response
       setRequired([...keys].sort((a, b) => Number(b === "moyenne") - Number(a === "moyenne")));
     } catch {
-      setLoadError(true);
+      if (seriesRef.current === code) setLoadError(true);
     } finally {
-      setLoadingGrades(false);
+      if (seriesRef.current === code) setLoadingGrades(false);
     }
   }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (loading || !series) return;
+    const id = ++submitId.current;
+    const sent = Object.fromEntries(Object.entries(grades).filter(([, v]) => v.trim() !== ""));
     setLoading(true);
     setError(null);
     try {
-      setResponse(await api.orientation(getSessionId(), series, grades, interests.trim(), locale));
+      const res = await api.orientation(getSessionId(), series, sent, interests.trim(), locale);
+      if (submitId.current === id) setResponse(res);
     } catch (err) {
+      if (submitId.current !== id) return;
       setResponse(null);
       setError(err instanceof ApiError ? (err.detail ?? t.genericError) : t.networkError);
     } finally {
-      setLoading(false);
+      if (submitId.current === id) setLoading(false);
     }
   }
 
@@ -64,6 +74,7 @@ export default function OrientationForm({ locale, messages }: { locale: Locale; 
           <span className="font-medium">{t.series}</span>
           <select
             value={series}
+            disabled={loading}
             onChange={(e) => chooseSeries(e.target.value)}
             className="rounded border border-gray-300 px-3 py-2"
           >
@@ -123,25 +134,27 @@ export default function OrientationForm({ locale, messages }: { locale: Locale; 
           {t.submit}
         </button>
       </form>
-      {loading && <p className="text-sm text-gray-500">{t.loading}</p>}
-      {response && (
-        <div className="flex flex-col gap-3" aria-live="polite">
-          {response.disclaimer && (
-            <p className="rounded border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800">
-              {response.disclaimer}
-            </p>
-          )}
-          {response.results.length === 0 ? (
-            <p>{t.empty}</p>
-          ) : (
-            <ul className="flex flex-col gap-3">
-              {response.results.map((r) => (
-                <ResultCard key={r.code} result={r} locale={locale} messages={messages} />
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      <div className="flex flex-col gap-3" aria-live="polite">
+        {loading && <p className="text-sm text-gray-500">{t.loading}</p>}
+        {response && (
+          <>
+            {response.disclaimer && (
+              <p className="rounded border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800">
+                {response.disclaimer}
+              </p>
+            )}
+            {response.results.length === 0 ? (
+              <p>{t.empty}</p>
+            ) : (
+              <ul className="flex flex-col gap-3">
+                {response.results.map((r) => (
+                  <ResultCard key={r.code} result={r} locale={locale} messages={messages} />
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
     </section>
   );
 }
