@@ -195,3 +195,13 @@ def list_bac_series(session: Session) -> list[str]:
 
 def required_grades(session: Session, bac_series: str) -> list[str]:
     return sorted({k for r in load_rules(session) if bac_series in r.accepted_series for k in r.weights})
+
+
+def institution_contacts(session: Session, codes: list[str]) -> dict[str, dict]:
+    """Contact details of visible institutions, so the model can point students to an office."""
+    if not codes:
+        return {}
+    stmt = select(Institution).where(Institution.code.in_(codes), Institution.status.in_(VISIBLE_STATUSES))
+    return {i.code: {"name_fr": i.name_fr, "name_ar": i.name_ar, "website": i.website,
+                     "contact_phone": i.contact_phone, "contact_email": i.contact_email}
+            for i in session.scalars(stmt)}

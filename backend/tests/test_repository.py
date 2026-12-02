@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from app.catalog.importer import import_catalog
 from app.catalog.repository import (
-    VISIBLE_STATUSES, find_procedures, get_programs, list_bac_series, load_rules,
+    VISIBLE_STATUSES, find_procedures, get_programs, institution_contacts, list_bac_series, load_rules,
     query_programs, required_grades,
 )
 from app.db.models import AdmissionRule, CutoffHistory, Institution, Procedure, Program
@@ -106,3 +106,13 @@ def test_list_series_and_required_grades(db):
     assert required_grades(db, "D") == ["math", "moyenne", "svt"]
     assert required_grades(db, "A") == ["moyenne"]
     assert required_grades(db, "Z") == []
+
+
+def test_institution_contacts_visible_only(db):
+    loaded(db)
+    got = institution_contacts(db, ["TA", "TB", "TD", "NOPE"])
+    assert set(got) == {"TA", "TB"}  # draft and unknown omitted
+    assert got["TA"] == {"name_fr": "Institut Test A", "name_ar": "معهد الاختبار أ",
+                         "website": "https://a.example.test", "contact_phone": None,
+                         "contact_email": None}
+    assert institution_contacts(db, []) == {}

@@ -1,0 +1,133 @@
+import csv
+import json
+from pathlib import Path
+
+from app.agent import prompt
+from app.agent.prompt import build_system
+from app.agent.tools import TOOLS, SourceRef, ToolContext, run_tool
+from app.catalog.importer import import_catalog
+from app.orientation.engine import StudentProfile
+from app.retrieval.ingest import ingest_documents
+
+FIXTURES = Path(__file__).parent / "fixtures" / "catalog"
+HEADER = ["file", "title", "institution_code", "language", "source_url", "verified_on", "status", "basis"]
+
+
+def ctx_for(db, embedder=None, profile=None):
+    assert import_catalog(db, FIXTURES).errors == []
+    return ToolContext(session=db, embedder=embedder, profile=profile)
+
+
+def test_tool_schemas():
+    assert [t["name"] for t in TOOLS] == ["search_documents", "query_programs", "check_eligibility", "get_procedure"]
+    assert all(t["input_schema"]["type"] == "object" and t["description"] for t in TOOLS)
+
+
+def test_query_programs_tool_returns_sources(db):
+    ctx = ctx_for(db)
+    out, err = run_tool(ctx, "query_programs", {"institution_code": "TA"})
+    assert not err
+    data = json.loads(out)
+    progs = data["programs"]
+    assert {p["code"] for p in progs} == {"PA1", "PA2"}
+    assert all(p["status"] and p["source_url"] and p["verified_on"] for p in progs)
+    assert data["institution_contact"]["TA"]["website"] == "https://a.example.test"
+    assert {s.url for s in ctx.sources} == {"https://a.example.test/p1", "https://a.example.test/p2"}
+    assert ctx.used == ["query_programs"]
+    run_tool(ctx, "query_programs", {"institution_code": "TA"})
+    assert len(ctx.sources) == 2  # deduped by url
+
+
+def test_check_eligibility_uses_session_profile(db):
+    ctx = ctx_for(db, profile=StudentProfile("D", {"moyenne": 14, "math": 15}))
+    out, err = run_tool(ctx, "check_eligibility", {})
+    assert not err
+    data = json.loads(out)
+    by = {r["program_code"]: r for r in data["results"]}
+    assert set(by) == {"PA1", "PA2"}
+    assert by["PA1"]["band"] == "likely" and by["PA1"]["score"] == 14.67
+    assert by["PA1"]["cutoff_min"] == 12.0 and by["PA1"]["cutoff_max"] == 12.5
+    assert by["PA1"]["name_fr"] == "Licence Test Alpha" and by["PA1"]["institution_code"] == "TA"
+    assert by["PA1"]["source_url"] == "https://a.example.test/p1"
+    assert data["years"] == "2022–2023"
+    assert ctx.eligibility is not None and {r.program_code for r in ctx.eligibility} == {"PA1", "PA2"}
+    assert {s.url for s in ctx.sources} >= {"https://a.example.test/p1"}
+
+
+def test_check_eligibility_input_overrides_and_parses_commas(db):
+    ctx = ctx_for(db, profile=StudentProfile("A", {"moyenne": 10}))
+    out, err = run_tool(ctx, "check_eligibility",
+                        {"bac_series": "D", "grades": {"moyenne": "13,5", "math": 12}})
+    assert not err
+    assert {r["program_code"] for r in json.loads(out)["results"]} == {"PA1", "PA2"}
+
+
+def test_check_eligibility_without_profile_asks(db):
+    ctx = ctx_for(db)
+    out, err = run_tool(ctx, "check_eligibility", {})
+    assert err is True and "bac series" in out
+    out, err = run_tool(ctx, "check_eligibility", {"bac_series": "D"})
+    assert err is True and "both" in out
+    assert ctx.eligibility is None
+
+
+def test_check_eligibility_bad_grade(db):
+    ctx = ctx_for(db)
+    out, err = run_tool(ctx, "check_eligibility", {"bac_series": "D", "grades": {"moyenne": 25}})
+    assert err is True and "25" in out
+    out, err = run_tool(ctx, "check_eligibility", {"bac_series": "D", "grades": {"moyenne": "abc"}})
+    assert err is True
+    out, err = run_tool(ctx, "check_eligibility", {"bac_series": "D", "grades": {"math": 12}})
+    assert err is True  # moyenne missing
+
+
+def test_unknown_tool(db):
+    out, err = run_tool(ToolContext(session=db, embedder=None), "nope", {})
+    assert err is True and "nope" in out
+
+
+def test_get_procedure_excludes_drafts(db):
+    ctx = ctx_for(db)
+    out, err = run_tool(ctx, "get_procedure", {"text": "inscription"})
+    assert not err
+    data = json.loads(out)
+    assert [p["code"] for p in data["procedures"]] == ["PR1"]
+    p = data["procedures"][0]
+    assert p["office_contact"] == "Bureau 1" and p["steps_fr"] == ["Créer un compte", "Déposer le dossier"]
+    assert p["status"] == "official" and p["verified_on"] == "2026-01-15"
+    assert data["institution_contact"]["TA"]["name_fr"] == "Institut Test A"
+    out, err = run_tool(ctx, "get_procedure", {"text": "brouillon"})
+    assert not err and json.loads(out)["procedures"] == []
+    assert "https://a.example.test/proc" in {s.url for s in ctx.sources}
+
+
+def test_search_documents_tool(db, tmp_path, fake_embedder):
+    ctx = ctx_for(db, fake_embedder)
+    (tmp_path / "d.txt").write_text("Frais de scolarité de Test A : 5000 MRU.", encoding="utf-8")
+    with (tmp_path / "sources.csv").open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(HEADER)
+        w.writerow(["d.txt", "Doc D", "TA", "fr", "https://a.example.test/d", "2026-02-01", "official", ""])
+    assert ingest_documents(db, tmp_path, fake_embedder).errors == []
+    out, err = run_tool(ctx, "search_documents", {"query": "frais scolarité", "institution_code": "TA"})
+    assert not err
+    data = json.loads(out)
+    hit = data["results"][0]
+    assert hit["source_url"] == "https://a.example.test/d" and hit["status"] == "official"
+    assert hit["verified_on"] == "2026-02-01" and "5000" in hit["text"]
+    assert data["institution_contact"]["TA"]["website"] == "https://a.example.test"
+    assert SourceRef("Doc D", "https://a.example.test/d", "official", "2026-02-01") in ctx.sources
+    out, err = run_tool(ctx, "search_documents", {})
+    assert err is True
+
+
+def test_system_prompt_rules():
+    system = build_system("ar")
+    for rule in (prompt.RULE_LANGUAGE, prompt.RULE_TOOLS_ONLY, prompt.RULE_ESTIMATE, prompt.RULE_NO_ANSWER,
+                 prompt.RULE_ORIENTATION, prompt.RULE_OFF_TOPIC, prompt.RULE_NOT_OFFICIAL):
+        assert rule in system
+    assert "never claim to be an official ministry service" in system.lower()
+    assert "Basé sur les résultats de {years}. Le score de cette année dépend des choix des étudiants de cette année." in system
+    assert "استنادًا إلى نتائج {years}. تعتمد عتبة هذا العام على اختيارات طلاب هذا العام." in system
+    assert "Arabic" in system and "French" in build_system("fr")
+    assert "preferred" not in build_system(None)
