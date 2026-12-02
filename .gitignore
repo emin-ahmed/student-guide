@@ -6,3 +6,7 @@ node_modules/
 .next/
 .venv/
 .pytest_cache/
+frontend/node_modules/
+frontend/.next/
+frontend/playwright-report/
+frontend/test-results/

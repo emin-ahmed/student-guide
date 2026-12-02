@@ -1,0 +1,119 @@
+import type { Locale } from "@/i18n";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+export type Source = {
+  title: string;
+  url: string;
+  status: string;
+  verified_on: string | null;
+};
+export type ChatResponse = { reply: string; sources: Source[] };
+
+export type CutoffOut = {
+  year: number;
+  score: number;
+  status: string;
+  source_url: string | null;
+  verified_on: string | null;
+};
+
+export type ResultOut = {
+  code: string;
+  institution_code: string;
+  institution_name_fr: string;
+  institution_name_ar: string | null;
+  name_fr: string | null;
+  name_ar: string | null;
+  degree_level: string | null;
+  duration_years: number | null;
+  teaching_language: string | null;
+  annual_fee_mru: number | null;
+  places: number | null;
+  description_fr: string | null;
+  description_ar: string | null;
+  program_source_url: string | null;
+  verified_on: string | null;
+  status: string;
+  band: string;
+  score: number | null;
+  years_used: number[];
+  cutoff_min: number | null;
+  cutoff_max: number | null;
+  cutoff_status: string | null;
+  missing_grades: string[];
+  cutoffs: CutoffOut[];
+  institution_contact: Record<string, unknown> | null;
+  reason: string | null;
+};
+
+export type OrientationResponse = {
+  results: ResultOut[];
+  explanation_available: boolean;
+  disclaimer: string;
+};
+
+/** Error carrying the backend's localized `detail` message (503 / 422). */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, init); // throws TypeError on network failure
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const body = await res.json();
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch {
+      /* keep generic message */
+    }
+    throw new ApiError(detail, res.status);
+  }
+  return res.json() as Promise<T>;
+}
+
+function post<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export const api = {
+  chat: (sessionId: string, message: string, lang: Locale) =>
+    post<ChatResponse>("/api/chat", { session_id: sessionId, message, lang }),
+  orientation: (
+    sessionId: string,
+    bacSeries: string,
+    grades: Record<string, string | number>,
+    interests: string,
+    lang: Locale,
+  ) =>
+    post<OrientationResponse>("/api/orientation", {
+      session_id: sessionId,
+      bac_series: bacSeries,
+      grades,
+      interests,
+      lang,
+    }),
+  bacSeries: () => request<string[]>("/api/bac-series"),
+  requiredGrades: (series: string) =>
+    request<string[]>(`/api/required-grades?bac_series=${encodeURIComponent(series)}`),
+};
+
+/** Stable per-tab session id (8..64 chars as the backend requires). */
+export function getSessionId(): string {
+  let id = sessionStorage.getItem("sessionId");
+  if (!id) {
+    id = crypto.randomUUID();
+    sessionStorage.setItem("sessionId", id);
+  }
+  return id;
+}
