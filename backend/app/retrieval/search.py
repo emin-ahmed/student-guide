@@ -1,4 +1,5 @@
 """Hybrid search over ingested chunks: vector cosine + Postgres full-text, fused with RRF."""
+import re
 from dataclasses import dataclass
 from datetime import date
 
@@ -12,6 +13,21 @@ from app.retrieval.text import normalize
 
 CANDIDATES = 20  # per ranking
 RRF_K = 60
+
+_FR_STOPWORDS = """le la les de des du un une et en au aux pour par comment quel quelle quels quelles est sont
+ce ces que qui quoi dans sur avec je tu il elle on nous vous mon ma mes son sa ses qu ou où"""
+_AR_STOPWORDS = """في من على الى إلى عن ما ماذا هي هو هل كيف متى اين أين او أو و ان أن إن التي الذي هذا هذه
+ذلك تلك مع"""
+STOPWORDS = frozenset(normalize(w) for w in (_FR_STOPWORDS + " " + _AR_STOPWORDS).split())
+
+
+def query_tokens(query: str) -> list[str]:
+    """Distinct content tokens of a normalized query: no stopwords, no 1-char tokens."""
+    seen: dict[str, None] = {}
+    for tok in re.findall(r"\w+", normalize(query)):
+        if len(tok) >= 2 and tok not in STOPWORDS:
+            seen.setdefault(tok)
+    return list(seen)
 
 
 @dataclass
@@ -48,14 +64,19 @@ def search(session: Session, query: str, embedder: Embedder, k: int = 6,
         _base(institution_code).order_by(Chunk.embedding.cosine_distance(vector), Chunk.id)
         .limit(CANDIDATES)).all()
 
-    tsvector = func.to_tsvector("simple", Chunk.content_norm)  # matches the GIN index expression
-    tsquery = func.plainto_tsquery("simple", norm)
-    fts_ids = session.scalars(
-        _base(institution_code).where(tsvector.op("@@")(tsquery))
-        .order_by(func.ts_rank(tsvector, tsquery).desc(), Chunk.id)
-        .limit(CANDIDATES)).all()
-
     scores: dict[int, float] = {}
+    tokens = query_tokens(query)
+    fts_ids = []
+    if tokens:
+        tsvector = func.to_tsvector("simple", Chunk.content_norm)  # matches the GIN index expression
+        tsquery = func.plainto_tsquery("simple", tokens[0])
+        for tok in tokens[1:]:
+            tsquery = tsquery.op("||")(func.plainto_tsquery("simple", tok))
+        fts_ids = session.scalars(
+            _base(institution_code).where(tsvector.op("@@")(tsquery))
+            .order_by(func.ts_rank(tsvector, tsquery).desc(), Chunk.id)
+            .limit(CANDIDATES)).all()
+
     for ranking in (vec_ids, fts_ids):
         for rank, chunk_id in enumerate(ranking, start=1):
             scores[chunk_id] = scores.get(chunk_id, 0.0) + 1.0 / (RRF_K + rank)

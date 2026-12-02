@@ -2,7 +2,7 @@ import csv
 
 from app.db.models import Institution
 from app.retrieval.ingest import ingest_documents
-from app.retrieval.search import search
+from app.retrieval.search import query_tokens, search
 
 HEADER = ["file", "title", "institution_code", "language", "source_url", "verified_on", "status", "basis"]
 
@@ -67,7 +67,7 @@ def test_draft_institution_excluded(db, tmp_path, fake_embedder):
         w.writerow(HEADER)
         w.writerow(["hid.txt", "Doc hid", "HID", "fr", "https://example.org/h", "2026-11-01", "official", ""])
     (sub / "hid.txt").write_text(build_docs[0][1], encoding="utf-8")
-    ingest_documents(db, sub, fake_embedder)
+    assert ingest_documents(db, sub, fake_embedder).errors == []
     assert all("invisibles" not in h.text for h in search(db, "frais invisibles", fake_embedder, k=20))
 
 
@@ -88,3 +88,28 @@ def test_empty_query_returns_empty(db, fake_embedder, monkeypatch):
 def test_k_limits_results(db, tmp_path, fake_embedder):
     build(tmp_path, db, fake_embedder)
     assert len(search(db, "frais", fake_embedder, k=2)) == 2
+
+
+NL_DOCS = DOCS + [
+    ("ar2.txt", "رسوم التسجيل السنوية في الجامعة 20000 أوقية للطالب.", "", "official"),
+    ("ar3.txt", "مواعيد الامتحانات تعلن في نهاية الفصل الدراسي.", "", "official"),
+    ("fr2.txt", "Calendrier des examens et des vacances universitaires cette année.", "USTM", "official"),
+]
+
+
+def test_french_sentence_query(db, tmp_path, fake_embedder):
+    build(tmp_path, db, fake_embedder, NL_DOCS)
+    hits = search(db, "Comment s'inscrire à SupNum cette année ?", fake_embedder)
+    assert "SupNum" in hits[0].text
+
+
+def test_arabic_sentence_query(db, tmp_path, fake_embedder):
+    build(tmp_path, db, fake_embedder, NL_DOCS)
+    hits = search(db, "ما هي رسوم التسجيل في الجامعة؟", fake_embedder)
+    assert "رسوم التسجيل" in hits[0].text
+
+
+def test_query_tokens():
+    assert query_tokens("Comment s'inscrire à SupNum ?") == ["inscrire", "supnum"]
+    assert query_tokens("ما هي رسوم التسجيل في الجامعة؟") == ["رسوم", "التسجيل", "الجامعه"]
+    assert query_tokens("le la de ? a") == []
