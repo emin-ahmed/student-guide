@@ -71,7 +71,12 @@ class FakeAnthropic:
     def __init__(self, responses=()):
         self.responses = list(responses)
         self.calls = []
+        self.options = []
         self.messages = self
+
+    def with_options(self, **kwargs):
+        self.options.append(kwargs)
+        return self
 
     def create(self, **kwargs):
         # snapshot: the brain keeps appending to the same list

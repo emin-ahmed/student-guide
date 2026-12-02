@@ -12,6 +12,7 @@ from app.config import settings
 from app.orientation.engine import EligibilityResult
 
 log = logging.getLogger(__name__)
+RANK_TIMEOUT = 8.0  # ranking is optional: fail fast, no retries
 MAX_STEPS = 6  # tool rounds per student turn
 
 
@@ -115,7 +116,7 @@ class Brain:
         user = json.dumps({"student_interests": interests or "(none given)", "programs": items},
                           ensure_ascii=False)
         try:
-            response = self.client.messages.create(
+            response = self.client.with_options(timeout=RANK_TIMEOUT, max_retries=0).messages.create(
                 model=settings.ai_model, max_tokens=settings.ai_max_tokens, system=system,
                 messages=[{"role": "user", "content": user}])
         except anthropic.APIError as exc:

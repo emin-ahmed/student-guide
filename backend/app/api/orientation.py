@@ -1,6 +1,6 @@
 import logging
 from datetime import date
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -15,6 +15,7 @@ from app.sessions import sessions
 
 log = logging.getLogger(__name__)
 router = APIRouter()
+MAX_REASON = 400
 
 DISCLAIMER = {
     "fr": "Basé sur les résultats de {years}. Le score de cette année dépend des choix des étudiants de cette année.",
@@ -31,7 +32,7 @@ ERRORS = {
 class OrientationIn(BaseModel):
     session_id: str = Field(min_length=8, max_length=64)
     bac_series: str = Field(min_length=1, max_length=20)
-    grades: dict[str, str | float]
+    grades: dict[str, Any]  # parse_grade decides (rejects bool/null/blank)
     interests: str = Field(default="", max_length=500)
     lang: Literal["ar", "fr"]
 
@@ -110,7 +111,8 @@ def _profile(body: OrientationIn) -> StudentProfile:
     def fail(key):
         return HTTPException(status_code=422, detail=ERRORS[key][lang])
 
-    if "moyenne" not in body.grades:
+    moyenne = body.grades.get("moyenne")
+    if moyenne is None or (isinstance(moyenne, str) and not moyenne.strip()):
         raise fail("moyenne")
     try:
         grades = {k: parse_grade(k, v) for k, v in body.grades.items()}
@@ -140,13 +142,18 @@ def orientation(body: OrientationIn, brain: Brain = Depends(get_brain),
     results = evaluate(profile, repo.load_rules(db))
     views = repo.get_programs(db, [r.program_code for r in results])
     results = [r for r in results if r.program_code in views]  # never show a program without visible data
+    dropped = [r.program_code for r in results if r.program_code not in views]
+    if dropped:
+        log.warning("Engine results without a visible program dropped: %s", dropped)
     reasons: dict[str, str] = {}
     explained = False
     if results:
         try:
             ranking = brain.rank_programs(results, views, body.interests, body.lang)
             results = apply_ranking(results, ranking.order)
-            reasons, explained = ranking.reasons, True
+            reasons = {c: (t if len(t) <= MAX_REASON else t[:MAX_REASON - 1] + "…")
+                       for c, t in ranking.reasons.items()}
+            explained = bool(reasons)
         except AIUnavailable:
             log.warning("Ranking unavailable; returning engine order")
 

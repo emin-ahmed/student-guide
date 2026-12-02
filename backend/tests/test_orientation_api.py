@@ -212,3 +212,55 @@ def test_interests_and_lang_sent_to_ranker(api):
     post(client, interests="informatique", lang="ar")
     call = ai.calls[0]
     assert "informatique" in call["messages"][0]["content"] and "Arabic" in call["system"]
+
+
+def test_claude_order_applied_within_same_band(api, monkeypatch):
+    client, ai, _ = api
+    same = [EligibilityResult(c, Band.likely, 15.0, (2023,), 12.0, 12.5, "official", ()) for c in ("PA1", "PA2")]
+    monkeypatch.setattr(orientation_api, "evaluate", lambda profile, rules: same)
+    ai.responses.append(ranking(["NOT-ELIGIBLE", "PA2", "PA1"]))
+    assert codes(post(client)) == ["PA2", "PA1"]
+
+
+def test_ranking_timeout_returns_engine_order_with_short_budget(api):
+    client, ai, _ = api
+    ai.responses.append(anthropic.APITimeoutError(request=httpx.Request("POST", "https://x")))
+    r = post(client)
+    assert r.status_code == 200 and codes(r) == ["PA1", "PA2"]
+    assert all(x["reason"] is None for x in r.json()["results"])
+    assert ai.options == [{"timeout": 8.0, "max_retries": 0}]
+
+
+@pytest.mark.parametrize("bad", [True, None, "", "  ", [], {}])
+def test_non_numeric_grade_values_422_localized(api, bad):
+    client, _, _ = api
+    r = post(client, grades={"moyenne": "12", "math": bad})
+    assert r.status_code == 422
+    assert r.json() == {"detail": "Les notes doivent être des nombres entre 0 et 20."}
+
+
+def test_boolean_moyenne_rejected(api):
+    client, _, _ = api
+    assert post(client, grades={"moyenne": True}).json()["detail"].startswith("Les notes")
+
+
+@pytest.mark.parametrize("blank", ["", "  ", None])
+def test_blank_moyenne_is_required(api, blank):
+    client, _, _ = api
+    assert post(client, grades={"moyenne": blank, "math": "10"}).json() == {
+        "detail": "La moyenne générale est obligatoire."}
+    assert post(client, grades={"moyenne": blank}, lang="ar").json() == {"detail": "المعدل العام مطلوب."}
+
+
+def test_no_reasons_means_no_explanation(api):
+    client, ai, _ = api
+    ai.responses.append(ranking(["PA1", "PA2"]))
+    r = post(client)
+    assert r.status_code == 200 and r.json()["explanation_available"] is False
+
+
+def test_reason_truncated_to_400_chars(api):
+    client, ai, _ = api
+    ai.responses.append(ranking(["PA1", "PA2"], {"PA1": "é" * 900}))
+    reason = post(client).json()["results"][0]["reason"]
+    assert len(reason) == 400 and reason.endswith("…")
