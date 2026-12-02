@@ -1,0 +1,21 @@
+name: student-guide
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: student-guide-db
+    environment:
+      POSTGRES_USER: guide
+      POSTGRES_PASSWORD: guide
+      POSTGRES_DB: guide
+    ports:
+      - "5434:5432"
+    volumes:
+      - student_guide_pgdata:/var/lib/postgresql/data
+      - ./docker/create-test-db.sql:/docker-entrypoint-initdb.d/10-create-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U guide -d guide"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  student_guide_pgdata:
