@@ -1,0 +1,113 @@
+"""Admin API: review drafts, approve them as official/estimate, correct a cutoff score."""
+import secrets
+from datetime import date
+from decimal import Decimal
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.api.chat import get_db
+from app.config import settings
+from app.db.models import AdmissionRule, CutoffHistory, Document, Institution, Procedure, Program
+
+PLACEHOLDER_KEY = "change-me"
+ESTIMATE_NEEDS_BASIS = "An estimate needs a basis (where the figure comes from)."
+Status = Literal["draft", "official", "estimate"]
+
+TABLES = {
+    "institutions": Institution, "programs": Program, "admission_rules": AdmissionRule,
+    "cutoffs": CutoffHistory, "procedures": Procedure, "documents": Document,
+}
+
+
+def require_admin(x_admin_key: str | None = Header(default=None)) -> None:
+    configured = settings.admin_api_key
+    if not configured or configured == PLACEHOLDER_KEY:
+        raise HTTPException(401, "Admin API is not configured")
+    if x_admin_key is None or not secrets.compare_digest(x_admin_key.encode(), configured.encode()):
+        raise HTTPException(401, "Invalid admin key")
+
+
+router = APIRouter(dependencies=[Depends(require_admin)])
+
+
+class PatchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Status | None = None
+    basis: str | None = None
+    source_url: str | None = None
+    last_admitted_score: float | None = Field(default=None, ge=0, le=20, allow_inf_nan=False)
+
+
+def _model(table: str):
+    if table not in TABLES:
+        raise HTTPException(404, f"Unknown table: {table}")
+    return TABLES[table]
+
+
+def _label(table: str, row, db: Session) -> str:
+    if table in ("institutions", "programs", "procedures"):
+        return row.code
+    if table == "admission_rules":
+        return db.get(Program, row.program_id).code
+    if table == "cutoffs":
+        return f"{db.get(Program, row.program_id).code} {row.year} {row.bac_series or 'all'}"
+    return row.title or row.file
+
+
+def _json(value: Any) -> Any:
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, date):
+        return value.isoformat()
+    return value
+
+
+def _out(table: str, row, db: Session) -> dict:
+    data = {c.name: _json(getattr(row, c.key)) for c in row.__table__.columns}
+    data["label"] = _label(table, row, db)
+    return data
+
+
+@router.get("/entries")
+def entries(table: str, status: Status | None = None, db: Session = Depends(get_db)):
+    model = _model(table)
+    stmt = select(model)
+    if status:
+        stmt = stmt.where(model.status == status)
+    rows = sorted((_out(table, r, db) for r in db.scalars(stmt)), key=lambda r: r["label"])
+    return rows
+
+
+@router.patch("/{table}/{row_id}")
+def patch(table: str, row_id: int, body: PatchIn, db: Session = Depends(get_db)):
+    model = _model(table)
+    changes = {k: getattr(body, k) for k in body.model_fields_set}
+    if "last_admitted_score" in changes and table != "cutoffs":
+        raise HTTPException(422, "last_admitted_score is only editable on cutoffs")
+    if changes.get("status") is None:
+        changes.pop("status", None)
+    if changes.get("last_admitted_score") is None:
+        changes.pop("last_admitted_score", None)
+    row = db.get(model, row_id)
+    if row is None:
+        raise HTTPException(404, f"No {table} entry with id {row_id}")
+    for key, value in changes.items():
+        setattr(row, key, value)
+    if row.status == "estimate" and not (row.basis or "").strip():
+        db.rollback()
+        raise HTTPException(422, ESTIMATE_NEEDS_BASIS)
+    if changes.get("status") in ("official", "estimate"):
+        row.verified_on = date.today()
+    try:
+        db.flush()
+        out = _out(table, row, db)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(422, "The change violates a data rule") from exc
+    return out
