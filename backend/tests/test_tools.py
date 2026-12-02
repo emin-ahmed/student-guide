@@ -131,3 +131,79 @@ def test_system_prompt_rules():
     assert "استنادًا إلى نتائج {years}. تعتمد عتبة هذا العام على اختيارات طلاب هذا العام." in system
     assert "Arabic" in system and "French" in build_system("fr")
     assert "preferred" not in build_system(None)
+
+
+def test_malformed_inputs_return_error(db):
+    ctx = ctx_for(db)
+    bad = [("search_documents", {"query": 5}), ("get_procedure", {"text": ["a"]}),
+           ("query_programs", {"text": 5}), ("check_eligibility", {"bac_series": 5, "grades": {"moyenne": 1}}),
+           ("check_eligibility", {"bac_series": "D", "grades": [1]}), ("get_procedure", "x"),
+           ("query_programs", ["x"])]
+    for name, inp in bad:
+        out, err = run_tool(ctx, name, inp)
+        assert err is True, (name, inp)
+        assert "error" in json.loads(out)
+
+
+def test_db_error_does_not_poison_session(db):
+    ctx = ctx_for(db)
+    db.commit()
+    from app.db.models import Institution  # noqa: F401
+    out, err = run_tool(ctx, "query_programs", {"institution_code": "TA"})
+    assert not err
+    # force a DB-level failure inside a tool
+    import app.agent.tools as t
+    orig = t.repo.query_programs
+    def boom(*a, **k):
+        db.execute(__import__("sqlalchemy").text("SELECT * FROM no_such_table"))
+    t.repo.query_programs = boom
+    try:
+        out, err = run_tool(ctx, "query_programs", {})
+    finally:
+        t.repo.query_programs = orig
+    assert err is True
+    out, err = run_tool(ctx, "query_programs", {"institution_code": "TA"})
+    assert not err and json.loads(out)["programs"]
+
+
+def test_cutoffs_carry_own_source_and_status(db):
+    ctx = ctx_for(db, profile=StudentProfile("D", {"moyenne": 14, "math": 15}))
+    out, err = run_tool(ctx, "check_eligibility", {})
+    r = {x["program_code"]: x for x in json.loads(out)["results"]}["PA1"]
+    assert r["status"] == "official"
+    assert {c["source_url"] for c in r["cutoffs"]} == {"https://a.example.test/c1", "https://a.example.test/c2"}
+    assert all(c["verified_on"] == "2026-01-15" and c["status"] == "official" for c in r["cutoffs"])
+    assert "https://a.example.test/c1" in {s.url for s in ctx.sources}
+
+
+def test_estimate_cutoff_source_is_estimate(db):
+    from sqlalchemy import select
+    from app.db.models import CutoffHistory
+    ctx = ctx_for(db, profile=StudentProfile("D", {"moyenne": 14, "math": 15}))
+    c = db.scalar(select(CutoffHistory).where(CutoffHistory.source_url == "https://a.example.test/c1"))
+    c.status, c.basis = "estimate", "estimation"
+    db.flush()
+    out, _ = run_tool(ctx, "check_eligibility", {})
+    assert next(s for s in ctx.sources if s.url == "https://a.example.test/c1").status == "estimate"
+    assert next(s for s in ctx.sources if s.url == "https://a.example.test/p1").status == "official"
+    r = {x["program_code"]: x for x in json.loads(out)["results"]}["PA1"]
+    assert r["status"] == "estimate"
+
+
+def test_years_single_and_none(db):
+    from sqlalchemy import select
+    from app.db.models import CutoffHistory
+    ctx = ctx_for(db, profile=StudentProfile("D", {"moyenne": 14, "math": 15}))
+    db.delete(db.scalar(select(CutoffHistory).where(CutoffHistory.year == 2022)))
+    db.flush()
+    assert json.loads(run_tool(ctx, "check_eligibility", {})[0])["years"] == "2023"
+    db.execute(__import__("sqlalchemy").text("DELETE FROM cutoff_history"))
+    assert json.loads(run_tool(ctx, "check_eligibility", {})[0])["years"] is None
+
+
+def test_prompt_new_rules():
+    s = build_system(None)
+    assert prompt.RULE_DATA_NOT_INSTRUCTIONS in s
+    assert "cutoff_status" in prompt.RULE_ESTIMATE
+    for word in ("unlikely", "missing_grades", "eligible_no_history", "null"):
+        assert word in prompt.RULE_ORIENTATION

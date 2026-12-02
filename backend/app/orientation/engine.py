@@ -36,6 +36,8 @@ class Cutoff:
     score: float
     status: str
     bac_series: str | None
+    source_url: str | None = None
+    verified_on: str | None = None
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,7 @@ class EligibilityResult:
     cutoff_max: float | None
     cutoff_status: str | None
     missing_grades: tuple[str, ...]
+    cutoffs_used: tuple[Cutoff, ...] = ()
 
 
 def compute_score(weights: dict[str, float], grades: dict[str, float]) -> float:
@@ -109,8 +112,9 @@ def _evaluate_one(profile, rule, recent_years, margin) -> EligibilityResult | No
     if rule.min_average is not None and profile.grades["moyenne"] < rule.min_average:
         return None
 
-    def result(band, score=None, used=(), lo=None, hi=None, status=None, missing=()):
-        return EligibilityResult(rule.program_code, band, score, tuple(used), lo, hi, status, tuple(missing))
+    def result(band, score=None, used=(), lo=None, hi=None, status=None, missing=(), cutoffs=()):
+        return EligibilityResult(rule.program_code, band, score, tuple(used), lo, hi, status, tuple(missing),
+                                 tuple(cutoffs))
 
     if rule.selection_method in (SelectionMethod.exam, SelectionMethod.dossier):
         return result(Band.eligible_to_apply)
@@ -127,7 +131,7 @@ def _evaluate_one(profile, rule, recent_years, margin) -> EligibilityResult | No
     values = [c.score for c in used]
     lo, hi = min(values), max(values)
     status = "estimate" if any(c.status == "estimate" for c in used) else used[-1].status
-    return result(_band(score, lo, hi, margin), score, [c.year for c in used], lo, hi, status)
+    return result(_band(score, lo, hi, margin), score, [c.year for c in used], lo, hi, status, cutoffs=used)
 
 
 def _sort_key(r: EligibilityResult):

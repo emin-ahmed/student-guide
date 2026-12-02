@@ -157,3 +157,11 @@ def test_moyenne_required():
 
 def test_compute_score():
     assert compute_score({"moyenne": 1, "math": 2}, {"moyenne": 12, "math": 15}) == 14.0
+
+
+def test_cutoffs_used_populated_for_banded_results():
+    cs = [(2023, 12.0, "official", None, "https://x/1", "2026-01-01"), (2024, 13.0, "estimate", None, "https://x/2", None)]
+    r = one(student(12.5), rule("A", cutoffs=cs))
+    assert [(c.year, c.source_url, c.verified_on, c.status) for c in r.cutoffs_used] == [
+        (2023, "https://x/1", "2026-01-01", "official"), (2024, "https://x/2", None, "estimate")]
+    assert one(student(12.5), rule("A", cutoffs=[])).cutoffs_used == ()

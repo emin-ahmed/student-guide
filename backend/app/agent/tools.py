@@ -4,15 +4,19 @@ Every fact in a tool result carries source_url, status and verified_on; sources 
 collected on the ToolContext so the API can show them to the student.
 """
 import json
+import logging
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.catalog import repository as repo
 from app.orientation.engine import EligibilityResult, StudentProfile, evaluate
 from app.retrieval.search import search
+
+logger = logging.getLogger(__name__)
 
 SEARCH_K = 6
 PROGRAM_LIMIT = 20
@@ -77,11 +81,23 @@ def _program_dict(p: repo.ProgramView) -> dict:
         "source_url": p.source_url, "verified_on": _iso(p.verified_on), "status": p.status}
 
 
+def _str(args: dict, key: str, required: bool = False) -> str | None:
+    value = args.get(key)
+    if value is None or value == "":
+        if required:
+            raise ToolError(f"{key} is required")
+        return None
+    if not isinstance(value, str):
+        raise ToolError(f"{key} must be a string")
+    value = value.strip()
+    if required and not value:
+        raise ToolError(f"{key} is required")
+    return value or None
+
+
 def _search_documents(ctx: ToolContext, args: dict) -> dict:
-    query = (args.get("query") or "").strip()
-    if not query:
-        raise ToolError("query is required")
-    hits = search(ctx.session, query, ctx.embedder, k=SEARCH_K, institution_code=args.get("institution_code") or None)
+    query = _str(args, "query", required=True)
+    hits = search(ctx.session, query, ctx.embedder, k=SEARCH_K, institution_code=_str(args, "institution_code"))
     for h in hits:
         _add_source(ctx, h.document_title, h.source_url, h.status, h.verified_on)
     return {"results": [{"text": h.text, "document_title": h.document_title,
@@ -92,8 +108,8 @@ def _search_documents(ctx: ToolContext, args: dict) -> dict:
 
 def _query_programs(ctx: ToolContext, args: dict) -> dict:
     programs = repo.query_programs(
-        ctx.session, institution_code=args.get("institution_code") or None, text=args.get("text") or None,
-        degree_level=args.get("degree_level") or None, limit=PROGRAM_LIMIT)
+        ctx.session, institution_code=_str(args, "institution_code"), text=_str(args, "text"),
+        degree_level=_str(args, "degree_level"), limit=PROGRAM_LIMIT)
     for p in programs:
         _add_source(ctx, p.name_fr, p.source_url, p.status, p.verified_on)
     return {"programs": [_program_dict(p) for p in programs],
@@ -101,10 +117,8 @@ def _query_programs(ctx: ToolContext, args: dict) -> dict:
 
 
 def _get_procedure(ctx: ToolContext, args: dict) -> dict:
-    text = (args.get("text") or "").strip()
-    if not text:
-        raise ToolError("text is required")
-    procs = repo.find_procedures(ctx.session, text, institution_code=args.get("institution_code") or None)
+    text = _str(args, "text", required=True)
+    procs = repo.find_procedures(ctx.session, text, institution_code=_str(args, "institution_code"))
     for p in procs:
         _add_source(ctx, p.name_fr, p.source_url, p.status, p.verified_on)
     return {"procedures": [{
@@ -134,10 +148,12 @@ def _check_eligibility(ctx: ToolContext, args: dict) -> dict:
     if series or grades:
         if not series or not grades:
             raise ToolError("Provide both bac_series and grades together; ask the student for the missing one.")
+        if not isinstance(series, str):
+            raise ToolError("bac_series must be a string")
         if not isinstance(grades, dict):
             raise ToolError("grades must be an object of subject to number")
         try:
-            profile = StudentProfile(str(series).strip(), {k: _parse_grade(k, v) for k, v in grades.items()})
+            profile = StudentProfile(series.strip(), {k: _parse_grade(k, v) for k, v in grades.items()})
         except ValueError as exc:
             raise ToolError(str(exc)) from None
     elif ctx.profile is not None:
@@ -154,6 +170,9 @@ def _check_eligibility(ctx: ToolContext, args: dict) -> dict:
         v = views.get(r.program_code)
         if v:
             _add_source(ctx, v.name_fr, v.source_url, v.status, v.verified_on)
+        for c in r.cutoffs_used:
+            _add_source(ctx, f"{v.name_fr if v else r.program_code} ({c.year})", c.source_url, c.status,
+                        date.fromisoformat(c.verified_on) if c.verified_on else None)
         out.append({
             "program_code": r.program_code,
             "name_fr": v.name_fr if v else None, "name_ar": v.name_ar if v else None,
@@ -163,11 +182,15 @@ def _check_eligibility(ctx: ToolContext, args: dict) -> dict:
             "band": r.band.value, "score": r.score, "years_used": list(r.years_used),
             "cutoff_min": r.cutoff_min, "cutoff_max": r.cutoff_max, "cutoff_status": r.cutoff_status,
             "missing_grades": list(r.missing_grades),
+            "cutoffs": [{"year": c.year, "score": c.score, "status": c.status,
+                         "source_url": c.source_url, "verified_on": c.verified_on} for c in r.cutoffs_used],
+            "status": r.cutoff_status or (v.status if v else None),
             "source_url": v.source_url if v else None,
             "program_status": v.status if v else None,
             "verified_on": _iso(v.verified_on) if v else None})
     return {"bac_series": profile.bac_series, "results": out,
-            "years": f"{years[0]}–{years[-1]}" if years else None,
+            "years": (None if not years else str(years[0]) if years[0] == years[-1]
+                      else f"{years[0]}–{years[-1]}"),
             "institution_contact": _contacts(ctx, (o["institution_code"] for o in out))}
 
 
@@ -214,8 +237,18 @@ def run_tool(ctx: ToolContext, name: str, tool_input: dict) -> tuple[str, bool]:
     handler = _HANDLERS.get(name)
     if handler is None:
         return _dump({"error": f"unknown tool: {name}"}), True
+    if tool_input is None:
+        tool_input = {}
+    if not isinstance(tool_input, dict):
+        return _dump({"error": "tool input must be a JSON object"}), True
     ctx.used.append(name)
     try:
-        return _dump(handler(ctx, tool_input or {})), False
+        return _dump(handler(ctx, tool_input)), False
     except ToolError as exc:
         return _dump({"error": str(exc)}), True
+    except Exception as exc:  # the model must always get a tool_result back
+        logger.exception("tool %s failed", name)
+        if isinstance(exc, SQLAlchemyError):
+            ctx.session.rollback()  # keep the session usable for the next call
+        return _dump({"error": f"tool {name} failed; try different arguments or tell the student "
+                               "the information is unavailable"}), True

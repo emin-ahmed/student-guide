@@ -168,7 +168,8 @@ def load_rules(session: Session) -> list[ProgramRule]:
     cutoffs: dict[int, list[Cutoff]] = {}
     for c in session.scalars(cutoffs_stmt):
         cutoffs.setdefault(c.program_id, []).append(
-            Cutoff(c.year, float(c.last_admitted_score), c.status, c.bac_series))
+            Cutoff(c.year, float(c.last_admitted_score), c.status, c.bac_series, c.source_url,
+                   c.verified_on.isoformat() if c.verified_on else None))
     rules = []
     for rule, program in session.execute(rules_stmt):
         if not rule.selection_method:
