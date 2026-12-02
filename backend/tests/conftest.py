@@ -46,3 +46,42 @@ class FakeEmbedder:
 @pytest.fixture
 def fake_embedder():
     return FakeEmbedder()
+
+
+# ------------------------------------------------------------------ fake AI
+from types import SimpleNamespace  # noqa: E402
+
+
+def text_response(text):
+    return SimpleNamespace(stop_reason="end_turn",
+                           content=[SimpleNamespace(type="text", text=text)],
+                           usage=SimpleNamespace(input_tokens=100, output_tokens=20))
+
+
+def tool_response(name, tool_input, id="toolu_1"):
+    return SimpleNamespace(stop_reason="tool_use",
+                           content=[SimpleNamespace(type="tool_use", id=id, name=name, input=tool_input)],
+                           usage=SimpleNamespace(input_tokens=100, output_tokens=20))
+
+
+class FakeAnthropic:
+    """Scripted stand-in for anthropic.Anthropic: pops responses from a queue, records calls.
+    An Exception in the queue is raised instead of returned."""
+
+    def __init__(self, responses=()):
+        self.responses = list(responses)
+        self.calls = []
+        self.messages = self
+
+    def create(self, **kwargs):
+        # snapshot: the brain keeps appending to the same list
+        self.calls.append({**kwargs, "messages": [dict(m) for m in kwargs["messages"]]})
+        item = self.responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+@pytest.fixture
+def fake_ai():
+    return FakeAnthropic()

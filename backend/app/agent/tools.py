@@ -161,6 +161,7 @@ def _check_eligibility(ctx: ToolContext, args: dict) -> dict:
     else:
         raise ToolError("No student profile yet: ask the student for their bac series and their grades "
                         "(moyenne generale plus subject grades, on /20).")
+    ctx.profile = profile  # remembered in the session for later turns
     results = evaluate(profile, repo.load_rules(ctx.session))
     ctx.eligibility = results
     views = repo.get_programs(ctx.session, [r.program_code for r in results])
