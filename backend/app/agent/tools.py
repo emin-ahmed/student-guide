@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.catalog import repository as repo
 from app.orientation.engine import EligibilityResult, StudentProfile, evaluate
+from app.orientation.grades import parse_grade
 from app.retrieval.search import search
 
 logger = logging.getLogger(__name__)
@@ -130,17 +131,10 @@ def _get_procedure(ctx: ToolContext, args: dict) -> dict:
 
 
 def _parse_grade(subject: str, value) -> float:
-    if isinstance(value, bool):
-        raise ToolError(f"grade '{subject}' is not a number")
-    if isinstance(value, str):
-        value = value.strip().replace(",", ".")
     try:
-        number = float(value)
-    except (TypeError, ValueError):
-        raise ToolError(f"grade '{subject}' is not a number: {value!r}") from None
-    if number != number or number in (float("inf"), float("-inf")):
-        raise ToolError(f"grade '{subject}' is not a valid number")
-    return number
+        return parse_grade(subject, value)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from None
 
 
 def _check_eligibility(ctx: ToolContext, args: dict) -> dict:

@@ -53,3 +53,14 @@ def test_session_kept_within_ttl_and_clear():
     assert store.get("abcdefgh") is s
     store.clear("abcdefgh")
     assert store.get("abcdefgh") is not s
+
+
+def test_rank_programs_filters_and_appends():
+    from app.agent.brain import Brain
+    from app.orientation.engine import Band, EligibilityResult
+    from conftest import FakeAnthropic, text_response
+    res = [EligibilityResult(c, Band.likely, 15.0, (2023,), 12.0, 12.0, "official", ()) for c in ("A", "B", "C")]
+    ai = FakeAnthropic([text_response('```json\n{"order": ["X", "C", "C", "A"], "reasons": {"A": " bien ", "X": "no"}}\n```')])
+    ranking = Brain(ai).rank_programs(res, {}, "maths", "fr")
+    assert ranking.order == ["C", "A", "B"]
+    assert ranking.reasons == {"A": "bien"}
