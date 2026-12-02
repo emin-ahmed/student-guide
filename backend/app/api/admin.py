@@ -16,6 +16,8 @@ from app.db.models import AdmissionRule, CutoffHistory, Document, Institution, P
 
 PLACEHOLDER_KEY = "change-me"
 ESTIMATE_NEEDS_BASIS = "An estimate needs a basis (where the figure comes from)."
+NEEDS_SOURCE = "An approved entry needs a source link (http or https)."
+VISIBLE = ("official", "estimate")
 Status = Literal["draft", "official", "estimate"]
 
 TABLES = {
@@ -59,6 +61,18 @@ def _label(table: str, row, db: Session) -> str:
     return row.title or row.file
 
 
+def _blocked_by(table: str, row, db: Session) -> list[str]:
+    parents = []
+    if table in ("cutoffs", "admission_rules"):
+        program = db.get(Program, row.program_id)
+        parents = [program, db.get(Institution, program.institution_id)]
+    elif table == "programs":
+        parents = [db.get(Institution, row.institution_id)]
+    elif table in ("procedures", "documents") and row.institution_id:
+        parents = [db.get(Institution, row.institution_id)]
+    return [p.code for p in parents if p.status not in VISIBLE]
+
+
 def _json(value: Any) -> Any:
     if isinstance(value, Decimal):
         return float(value)
@@ -70,6 +84,7 @@ def _json(value: Any) -> Any:
 def _out(table: str, row, db: Session) -> dict:
     data = {c.name: _json(getattr(row, c.key)) for c in row.__table__.columns}
     data["label"] = _label(table, row, db)
+    data["blocked_by"] = _blocked_by(table, row, db)
     return data
 
 
@@ -93,6 +108,9 @@ def patch(table: str, row_id: int, body: PatchIn, db: Session = Depends(get_db))
         changes.pop("status", None)
     if changes.get("last_admitted_score") is None:
         changes.pop("last_admitted_score", None)
+    url = changes.get("source_url")
+    if url and not url.startswith(("http://", "https://")):
+        raise HTTPException(422, NEEDS_SOURCE)
     row = db.get(model, row_id)
     if row is None:
         raise HTTPException(404, f"No {table} entry with id {row_id}")
@@ -101,6 +119,9 @@ def patch(table: str, row_id: int, body: PatchIn, db: Session = Depends(get_db))
     if row.status == "estimate" and not (row.basis or "").strip():
         db.rollback()
         raise HTTPException(422, ESTIMATE_NEEDS_BASIS)
+    if row.status in VISIBLE and not (row.source_url or "").startswith(("http://", "https://")):
+        db.rollback()
+        raise HTTPException(422, NEEDS_SOURCE)
     if changes.get("status") in ("official", "estimate"):
         row.verified_on = date.today()
     try:

@@ -66,7 +66,8 @@ def test_list_drafts(api, db):
 
 def test_approve_sets_verified_on(api, db):
     row = cutoff(db, year=2024)
-    r = api.patch(f"/api/admin/cutoffs/{row.id}", json={"status": "official"}, headers=KEY)
+    r = api.patch(f"/api/admin/cutoffs/{row.id}", json={"status": "official", "source_url": "https://s.example.test/x"},
+                  headers=KEY)
     assert r.status_code == 200
     assert r.json()["status"] == "official" and r.json()["verified_on"] == date.today().isoformat()
     db.expire_all()
@@ -80,7 +81,8 @@ def test_estimate_without_basis_422(api, db):
     db.expire_all()
     assert cutoff(db, year=2024).status == "draft"
     ok = api.patch(f"/api/admin/cutoffs/{row.id}",
-                   json={"status": "estimate", "basis": "Average of 2022-2023"}, headers=KEY)
+                   json={"status": "estimate", "basis": "Average of 2022-2023",
+                         "source_url": "https://s.example.test/x"}, headers=KEY)
     assert ok.status_code == 200 and ok.json()["basis"] == "Average of 2022-2023"
 
 
@@ -138,3 +140,39 @@ def test_every_table_lists(api, table):
     r = api.get(f"/api/admin/entries?table={table}", headers=KEY)
     assert r.status_code == 200
     assert all(x["label"] for x in r.json())
+
+
+NEEDS_SOURCE = "An approved entry needs a source link (http or https)."
+
+
+def test_approval_needs_source(api, db):
+    row = cutoff(db, year=2024)
+    r = api.patch(f"/api/admin/cutoffs/{row.id}", json={"status": "official"}, headers=KEY)
+    assert r.status_code == 422 and NEEDS_SOURCE in r.text
+    db.expire_all()
+    assert cutoff(db, year=2024).status == "draft" and cutoff(db, year=2024).verified_on is None
+    r = api.patch(f"/api/admin/cutoffs/{row.id}",
+                  json={"status": "official", "source_url": "http://s.example.test"}, headers=KEY)
+    assert r.status_code == 200
+
+
+def test_non_http_source_rejected(api, db):
+    row = cutoff(db, year=2024)
+    r = api.patch(f"/api/admin/cutoffs/{row.id}", json={"source_url": "ftp://x"}, headers=KEY)
+    assert r.status_code == 422 and NEEDS_SOURCE in r.text
+
+
+def test_blocked_by_lists_hidden_parents(api, db):
+    prog = db.query(Program).filter_by(code="PA1").one()
+    prog.status = "draft"
+    db.commit()
+    row = cutoff(db)
+    got = api.get("/api/admin/entries?table=cutoffs", headers=KEY).json()
+    assert next(x for x in got if x["id"] == row.id)["blocked_by"] == ["PA1"]
+    r = api.patch(f"/api/admin/programs/{prog.id}",
+                  json={"status": "official", "source_url": "https://s.example.test/p"}, headers=KEY)
+    assert r.status_code == 200 and r.json()["blocked_by"] == []
+    got = api.get("/api/admin/entries?table=cutoffs", headers=KEY).json()
+    assert next(x for x in got if x["id"] == row.id)["blocked_by"] == []
+    inst = api.get("/api/admin/entries?table=institutions", headers=KEY).json()
+    assert all(x["blocked_by"] == [] for x in inst)
