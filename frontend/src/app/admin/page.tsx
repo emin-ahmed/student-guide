@@ -28,15 +28,25 @@ function EntryRow({ table, row, onChange }: { table: TableId; row: AdminRow; onC
   const [basis, setBasis] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [approved, setApproved] = useState(false);
+
+  const sourceEdited = sourceUrl.trim() !== (row.source_url ?? "");
+  const officialDisabled = busy || (row.status === "official" && !sourceEdited);
+  const estimateDisabled =
+    busy || !basis.trim() || (row.status === "estimate" && basis.trim() === (row.basis ?? "") && !sourceEdited);
 
   async function approve(status: "official" | "estimate") {
     const body: AdminPatch = { status };
     if (status === "estimate") body.basis = basis.trim();
-    if (sourceUrl !== (row.source_url ?? "")) body.source_url = sourceUrl.trim();
+    if (sourceEdited) body.source_url = sourceUrl.trim();
     setBusy(true);
     setError(null);
     try {
-      onChange(await adminApi.patch(adminKey, table, row.id, body));
+      const out = await adminApi.patch(adminKey, table, row.id, body);
+      onChange(out);
+      setSourceUrl(out.source_url ?? "");
+      setBasis(out.basis ?? "");
+      setApproved(true);
     } catch (e) {
       if (isUnauthorized(e)) invalidate();
       else setError(adminErrorMessage(e));
@@ -51,6 +61,7 @@ function EntryRow({ table, row, onChange }: { table: TableId; row: AdminRow; onC
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-semibold">{row.label}</span>
         <StatusPill status={row.status} />
+        {approved && <span className="text-sm font-semibold text-green-800">Approuvé</span>}
         <SourceLink url={row.source_url} />
         {row.verified_on && <span className="text-sm text-gray-600">Vérifié le {row.verified_on}</span>}
       </div>
@@ -66,7 +77,10 @@ function EntryRow({ table, row, onChange }: { table: TableId; row: AdminRow; onC
           <input
             id={`${id}-src`}
             value={sourceUrl}
-            onChange={(e) => setSourceUrl(e.target.value)}
+            onChange={(e) => {
+              setSourceUrl(e.target.value);
+              setApproved(false);
+            }}
             className="w-72 rounded border px-2 py-1"
           />
         </label>
@@ -75,13 +89,16 @@ function EntryRow({ table, row, onChange }: { table: TableId; row: AdminRow; onC
           <input
             id={`${id}-basis`}
             value={basis}
-            onChange={(e) => setBasis(e.target.value)}
+            onChange={(e) => {
+              setBasis(e.target.value);
+              setApproved(false);
+            }}
             className="w-72 rounded border px-2 py-1"
           />
         </label>
         <button
           type="button"
-          disabled={busy}
+          disabled={officialDisabled}
           onClick={() => approve("official")}
           className="rounded bg-green-700 px-3 py-1.5 text-sm text-white disabled:opacity-50"
         >
@@ -89,7 +106,7 @@ function EntryRow({ table, row, onChange }: { table: TableId; row: AdminRow; onC
         </button>
         <button
           type="button"
-          disabled={busy || !basis.trim()}
+          disabled={estimateDisabled}
           onClick={() => approve("estimate")}
           className="rounded bg-orange-600 px-3 py-1.5 text-sm text-white disabled:opacity-50"
         >

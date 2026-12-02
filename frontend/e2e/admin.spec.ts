@@ -159,3 +159,68 @@ test("nav links between admin pages", async ({ page }) => {
   await page.getByRole("link", { name: "Seuils" }).click();
   await expect(page).toHaveURL(/\/admin\/cutoffs$/);
 });
+
+test("cutoff with null score can change status without typing a score", async ({ page }) => {
+  let body: unknown;
+  const cutoff = row({ id: 9, label: "X 2024 all", status: "draft", last_admitted_score: null });
+  await json(page, "**/api/admin/**", (req) => {
+    if (req.method === "PATCH") {
+      body = req.body;
+      return { status: 200, body: { ...cutoff, status: "official" } };
+    }
+    return { status: 200, body: [cutoff] };
+  });
+  await login(page, "/admin/cutoffs");
+  await page.getByLabel("Statut").selectOption("official");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByText("Officiel", { exact: true }).first()).toBeVisible();
+  expect(body).toEqual({ status: "official" });
+});
+
+test("estimate cutoff with blank basis shows French error without API call", async ({ page }) => {
+  let patched = false;
+  await json(page, "**/api/admin/**", (req) => {
+    if (req.method === "PATCH") patched = true;
+    return { status: 200, body: [row({ id: 9, label: "X", last_admitted_score: 10 })] };
+  });
+  await login(page, "/admin/cutoffs");
+  await page.getByLabel("Statut").selectOption("estimate");
+  await page.getByLabel("Base", { exact: true }).fill("   ");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.locator("p[role=alert]")).toHaveText("Une estimation doit indiquer sa base (d'où vient le chiffre).");
+  expect(patched).toBe(false);
+});
+
+test("after approval the row is marked and buttons are disabled", async ({ page }) => {
+  await json(page, "**/api/admin/**", (req) =>
+    req.method === "PATCH"
+      ? { status: 200, body: row({ status: "official", verified_on: "2026-12-02" }) }
+      : { status: 200, body: [row()] },
+  );
+  await login(page);
+  await page.getByRole("button", { name: "Approuver (officiel)" }).click();
+  await expect(page.getByText("Approuvé", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approuver (officiel)" })).toBeDisabled();
+  await page.getByLabel("Base de l'estimation").fill("autre");
+  await expect(page.getByRole("button", { name: "Approuver (estimation)" })).toBeEnabled();
+});
+
+test("switching tables never shows the previous table's rows", async ({ page }) => {
+  await page.route("**/api/admin/entries**", async (route) => {
+    const r = route.request();
+    if (r.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    const programs = r.url().includes("table=programs");
+    if (programs) await new Promise((res) => setTimeout(res, 1500));
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: CORS,
+      body: JSON.stringify([row({ label: programs ? "PROG-A" : "INST-A" })]),
+    });
+  });
+  await login(page);
+  await expect(page.getByText("INST-A")).toBeVisible();
+  await page.getByLabel("Table").selectOption("programs");
+  await expect(page.getByText("INST-A")).toHaveCount(0);
+  await expect(page.getByText("PROG-A")).toBeVisible();
+});

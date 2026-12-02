@@ -63,7 +63,8 @@ export function adminErrorMessage(e: unknown): string {
 }
 
 export function safeHttpUrl(url: string | null | undefined): string | null {
-  return url && /^https?:\/\//i.test(url) ? url : null;
+  const u = url?.trim();
+  return u && /^https?:\/\//i.test(u) ? u : null;
 }
 
 export const STATUS_LABELS: Record<string, string> = {

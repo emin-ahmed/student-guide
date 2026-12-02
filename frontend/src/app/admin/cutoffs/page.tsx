@@ -25,15 +25,23 @@ function CutoffRow({ row, onChange }: { row: AdminRow; onChange: (r: AdminRow) =
 
   async function save() {
     const body: AdminPatch = {};
-    const n = parseScore(score);
-    if (n === null) {
-      setError("Score invalide (nombre entre 0 et 20).");
+    const originalScore = String(row.last_admitted_score ?? "").replace(".", ",");
+    if (score.trim() !== originalScore) {
+      const n = parseScore(score);
+      if (n === null) {
+        setError("Score invalide (nombre entre 0 et 20).");
+        return;
+      }
+      body.last_admitted_score = n;
+    }
+    if (status !== row.status) body.status = status as AdminPatch["status"];
+    const trimmedBasis = basis.trim();
+    if (trimmedBasis !== (row.basis ?? "")) body.basis = trimmedBasis;
+    if (sourceUrl.trim() !== (row.source_url ?? "")) body.source_url = sourceUrl.trim();
+    if (status === "estimate" && !trimmedBasis) {
+      setError("Une estimation doit indiquer sa base (d'où vient le chiffre).");
       return;
     }
-    if (n !== row.last_admitted_score) body.last_admitted_score = n;
-    if (status !== row.status) body.status = status as AdminPatch["status"];
-    if (basis !== (row.basis ?? "")) body.basis = basis;
-    if (sourceUrl !== (row.source_url ?? "")) body.source_url = sourceUrl.trim();
     if (Object.keys(body).length === 0) {
       setError("Aucune modification.");
       return;
