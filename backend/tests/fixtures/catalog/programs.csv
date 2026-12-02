@@ -1,0 +1,6 @@
+code,institution_code,name_fr,name_ar,degree_level,duration_years,teaching_language,annual_fee_mru,places,description_fr,description_ar,source_url,verified_on,status,basis
+PA1,TA,Licence Test Alpha,إجازة ألفا,licence,3,fr,5000,120,Programme fictif alpha,,https://a.example.test/p1,2026-01-15,official,
+PA2,TA,Licence Test Beta,,licence,3,ar,,80,,,https://a.example.test/p2,2026-01-15,official,
+PB1,TB,Master Test Gamma,,master,2,fr,,30,,,https://b.example.test/p1,2026-01-15,official,
+PD1,TD,Licence Sous Brouillon,,licence,3,fr,,50,,,https://d.example.test/p1,2026-01-15,official,
+PA3,TA,Licence Test Brouillon,,licence,3,fr,,50,,,,,draft,

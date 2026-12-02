@@ -1,0 +1,5 @@
+program_code,accepted_series,selection_method,weights,min_average,exam_info_fr,exam_info_ar,application_deadline,source_url,verified_on,status,basis
+PA1,D;C,bac_ranking,moyenne:1;math:2,10,,,2026-07-01,https://a.example.test/r1,2026-01-15,official,
+PA2,D,exam,moyenne:1;svt:2,,Concours écrit fictif,,2026-07-15,https://a.example.test/r2,2026-01-15,official,
+PB1,A,dossier,moyenne:1,,,,,https://b.example.test/r1,2026-01-15,official,
+PA3,D,open,moyenne:1,,,,,,,draft,

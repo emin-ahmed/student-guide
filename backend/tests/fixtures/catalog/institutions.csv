@@ -1,0 +1,4 @@
+code,name_fr,name_ar,city,website,contact_phone,contact_email,source_url,verified_on,status,basis
+TA,Institut Test A,معهد الاختبار أ,Ville A,https://a.example.test,,,https://a.example.test/about,2026-01-15,official,
+TB,Institut Test B,,Ville B,,,,https://b.example.test,2026-01-15,estimate,Estimation fictive pour test
+TD,Institut Test Brouillon,,Ville D,,,,,,draft,

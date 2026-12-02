@@ -1,0 +1,4 @@
+program_code,year,bac_series,last_admitted_score,source_url,verified_on,status,basis
+PA1,2023,D,12.5,https://a.example.test/c1,2026-01-15,official,
+PA1,2022,,12,https://a.example.test/c2,2026-01-15,official,
+PA1,2024,D,18,,,draft,

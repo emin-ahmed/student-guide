@@ -1,0 +1,4 @@
+code,institution_code,name_fr,name_ar,steps_fr,steps_ar,documents_fr,documents_ar,deadline,office_contact,source_url,verified_on,status,basis
+PR1,TA,Inscription à l'université,التسجيل في الجامعة,Créer un compte|Déposer le dossier,إنشاء حساب|إيداع الملف,Acte de naissance;Photo,شهادة الميلاد;صورة,2026-09-30,Bureau 1,https://a.example.test/proc,2026-01-15,official,
+PR2,,Équivalence de diplôme,,Se rendre au ministère,,Diplôme,,,,https://m.example.test,2026-01-15,estimate,Estimation fictive
+PR3,TA,Bourse brouillon,,Étape,,,,,,,,draft,
