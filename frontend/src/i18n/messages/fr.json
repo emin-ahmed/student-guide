@@ -25,5 +25,42 @@
     "official": "Officiel",
     "estimate": "Estimation",
     "verifiedOn": "Vérifié le"
+  },
+  "orientation": {
+    "heading": "Orientation selon vos notes",
+    "series": "Série du bac",
+    "seriesPlaceholder": "Choisir une série",
+    "gradesHeading": "Vos notes (sur 20)",
+    "interests": "Centres d'intérêt (facultatif)",
+    "interestsPlaceholder": "Ex. : informatique, santé, enseignement",
+    "submit": "Voir mes options",
+    "loading": "Analyse en cours…",
+    "loadingGrades": "Chargement des matières…",
+    "loadError": "Impossible de charger les données. Réessayez plus tard.",
+    "networkError": "Impossible de joindre le serveur. Vérifiez votre connexion et réessayez.",
+    "genericError": "Une erreur est survenue. Veuillez réessayer.",
+    "empty": "Aucune formation ne correspond à votre série et à vos notes dans les données actuelles.",
+    "resultsHeading": "Résultats",
+    "yourScore": "Votre score",
+    "pastResults": "résultats passés",
+    "yearsUsed": "Années utilisées",
+    "bands": {
+      "likely": "Admission probable",
+      "borderline": "Admission incertaine",
+      "unlikely": "Admission peu probable",
+      "eligible_to_apply": "Éligible au concours / dossier",
+      "eligible_no_history": "Pas de résultats passés",
+      "missing_grades": "Notes manquantes"
+    },
+    "subjects": {
+      "moyenne": "Moyenne générale",
+      "math": "Mathématiques",
+      "svt": "Sciences naturelles",
+      "pc": "Physique-chimie",
+      "fr": "Français",
+      "ar": "Arabe",
+      "en": "Anglais",
+      "philo": "Philosophie"
+    }
   }
 }
