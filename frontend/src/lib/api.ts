@@ -53,27 +53,27 @@ export type OrientationResponse = {
   disclaimer: string;
 };
 
-/** Error carrying the backend's localized `detail` message (503 / 422). */
+/** HTTP error; `detail` is set only when the backend sent a string `detail` (already localized). */
 export class ApiError extends Error {
   constructor(
-    message: string,
     public status: number,
+    public detail?: string,
   ) {
-    super(message);
+    super(detail ?? `HTTP ${status}`);
   }
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, init); // throws TypeError on network failure
   if (!res.ok) {
-    let detail = `HTTP ${res.status}`;
+    let detail: string | undefined;
     try {
       const body = await res.json();
       if (typeof body.detail === "string") detail = body.detail;
     } catch {
       /* keep generic message */
     }
-    throw new ApiError(detail, res.status);
+    throw new ApiError(res.status, detail);
   }
   return res.json() as Promise<T>;
 }
@@ -109,11 +109,29 @@ export const api = {
 };
 
 /** Stable per-tab session id (8..64 chars as the backend requires). */
-export function getSessionId(): string {
-  let id = sessionStorage.getItem("sessionId");
-  if (!id) {
-    id = crypto.randomUUID();
-    sessionStorage.setItem("sessionId", id);
+let memoryId: string | null = null;
+
+function newId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
   }
-  return id;
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function getSessionId(): string {
+  try {
+    let id = sessionStorage.getItem("sessionId");
+    if (!id) {
+      id = newId();
+      sessionStorage.setItem("sessionId", id);
+    }
+    return id;
+  } catch {
+    // sessionStorage unavailable: keep an id for the page lifetime
+    return (memoryId ??= newId());
+  }
 }

@@ -1,8 +1,15 @@
 {
   "title": "Guide de l'étudiant",
   "banner": "Prototype — ce n'est pas un service officiel",
-  "nav": { "chat": "Discuter", "orientation": "Orientation" },
-  "locale": { "ar": "العربية", "fr": "Français", "switch": "Langue" },
+  "nav": {
+    "chat": "Discuter",
+    "orientation": "Orientation"
+  },
+  "locale": {
+    "ar": "العربية",
+    "fr": "Français",
+    "switch": "Langue"
+  },
   "chat": {
     "heading": "Posez vos questions sur l'orientation",
     "placeholder": "Écrivez votre question ici…",
@@ -10,7 +17,8 @@
     "loading": "Rédaction en cours…",
     "networkError": "Impossible de joindre le serveur. Vérifiez votre connexion et réessayez.",
     "you": "Vous",
-    "assistant": "Assistant"
+    "assistant": "Assistant",
+    "genericError": "Une erreur est survenue. Veuillez réessayer."
   },
   "sources": {
     "heading": "Sources",

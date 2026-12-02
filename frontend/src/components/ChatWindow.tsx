@@ -22,14 +22,15 @@ export default function ChatWindow({ locale, messages }: { locale: Locale; messa
     e.preventDefault();
     const message = input.trim();
     if (!message || loading) return;
-    setInput("");
+    const sessionId = getSessionId();
     setTurns((prev) => [...prev, { role: "user", text: message }]);
     setLoading(true);
     try {
-      const res = await api.chat(getSessionId(), message, locale);
+      const res = await api.chat(sessionId, message, locale);
+      setInput("");
       setTurns((prev) => [...prev, { role: "assistant", text: res.reply, sources: res.sources }]);
     } catch (err) {
-      const text = err instanceof ApiError ? err.message : t.networkError;
+      const text = err instanceof ApiError ? (err.detail ?? t.genericError) : t.networkError;
       setTurns((prev) => [...prev, { role: "assistant", text, error: true }]);
     } finally {
       setLoading(false);

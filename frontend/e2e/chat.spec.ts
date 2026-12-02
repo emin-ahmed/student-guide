@@ -89,3 +89,38 @@ test("locale switch keeps page", async ({ page }) => {
   await expect(page).toHaveURL(/\/fr\/orientation$/);
   await expect(page.locator("html[dir=ltr][lang=fr]")).toHaveCount(1);
 });
+
+test("500 without JSON body shows localized generic error (ar)", async ({ page }) => {
+  await page.route("**/api/chat", (route) =>
+    route.fulfill({ status: 500, contentType: "text/plain", headers: { "access-control-allow-origin": "*" }, body: "boom" }),
+  );
+  await page.goto("/ar");
+  await page.getByRole("textbox").fill("مرحبا");
+  await page.getByRole("button", { name: "إرسال" }).click();
+  await expect(page.locator("[data-chat-error]")).toHaveText("حدث خطأ. يرجى المحاولة مرة أخرى.");
+  await expect(page.getByRole("textbox")).toHaveValue("مرحبا"); // question kept on error
+});
+
+test("422 with array detail shows localized generic error (fr)", async ({ page }) => {
+  await mockChat(page, 422, { detail: [{ loc: ["body", "message"], msg: "too long", type: "x" }] });
+  await page.goto("/fr");
+  await page.getByRole("textbox").fill("Bonjour");
+  await page.getByRole("button", { name: "Envoyer" }).click();
+  await expect(page.locator("[data-chat-error]")).toHaveText("Une erreur est survenue. Veuillez réessayer.");
+});
+
+test("Arabic chat success renders localized badges", async ({ page }) => {
+  await mockChat(page, 200, {
+    reply: "مرحبا",
+    sources: [
+      { title: "مصدر 1", url: "https://example.org/a", status: "official", verified_on: "2025-02-01" },
+      { title: "مصدر 2", url: "https://example.org/b", status: "estimate", verified_on: "2025-03-01" },
+    ],
+  });
+  await page.goto("/ar");
+  await page.getByRole("textbox").fill("سؤال");
+  await page.getByRole("button", { name: "إرسال" }).click();
+  await expect(page.getByText("رسمي", { exact: true })).toBeVisible();
+  await expect(page.getByText("تقدير", { exact: true })).toBeVisible();
+  await expect(page.getByText("تم التحقق في 2025-02-01")).toBeVisible();
+});
