@@ -7,3 +7,8 @@ def test_normalize_arabic():
 
 def test_normalize_french():
     assert normalize("Inscription  Écoles") == "inscription ecoles"
+
+
+def test_normalize_presentation_forms():
+    assert normalize("ﺓ") == normalize("ة") == normalize("ه")
+    assert normalize("ﻯ") == normalize("ى") == normalize("ي")

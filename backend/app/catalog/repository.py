@@ -3,6 +3,8 @@
 A row is visible when its own status is in VISIBLE_STATUSES and so is the status
 of every row it hangs from (institution -> program -> rule/cutoff).
 """
+import logging
+import math
 from dataclasses import dataclass
 from datetime import date
 
@@ -12,6 +14,8 @@ from sqlalchemy.orm import Session
 from app.db.models import AdmissionRule, CutoffHistory, Institution, Procedure, Program
 from app.orientation.engine import Cutoff, ProgramRule, SelectionMethod
 from app.retrieval.text import normalize
+
+logger = logging.getLogger(__name__)
 
 VISIBLE_STATUSES = ("official", "estimate")
 
@@ -67,6 +71,8 @@ def parse_weights(raw: str | None) -> dict[str, float]:
             number = float(value)
         except ValueError:
             raise ValueError(f"bad weight {part.strip()!r}, expected key:number") from None
+        if not math.isfinite(number):
+            raise ValueError(f"non-finite weight {part.strip()!r}")
         if number < 0:
             raise ValueError(f"negative weight {part.strip()!r}")
         weights[key] = number
@@ -166,10 +172,12 @@ def load_rules(session: Session) -> list[ProgramRule]:
     rules = []
     for rule, program in session.execute(rules_stmt):
         if not rule.selection_method:
+            logger.warning("skipping rule for %s: no selection_method", program.code)
             continue
         try:
             weights = parse_weights(rule.weights)
-        except ValueError:
+        except ValueError as exc:
+            logger.warning("skipping rule for %s: %s", program.code, exc)
             continue  # unusable rule: the engine cannot score it
         rules.append(ProgramRule(
             program_code=program.code,

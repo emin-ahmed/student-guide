@@ -45,14 +45,17 @@ def _required(row, key):
     return value
 
 
-def _int(row, key):
+def _int(row, key, minimum=None, maximum=None):
     value = _text(row, key)
     if value is None:
         return None
     try:
-        return int(value)
+        number = int(value)
     except ValueError:
         raise RowError(f"{key} must be an integer, got {value!r}") from None
+    if (minimum is not None and number < minimum) or (maximum is not None and number > maximum):
+        raise RowError(f"{key} out of range, got {value!r}")
+    return number
 
 
 def _score(row, key, required=False):
@@ -63,7 +66,7 @@ def _score(row, key, required=False):
         number = Decimal(value.replace(",", "."))
     except InvalidOperation:
         raise RowError(f"{key} must be a number, got {value!r}") from None
-    if not 0 <= number <= 20:
+    if not number.is_finite() or not 0 <= number <= 20:
         raise RowError(f"{key} must be between 0 and 20, got {value!r}")
     return number
 
@@ -121,14 +124,22 @@ class _Importer:
             path = folder / name
             if not path.exists():
                 continue
-            with path.open(newline="", encoding="utf-8-sig") as fh:
-                reader = csv.DictReader(fh)
-                for row in reader:
-                    try:
-                        with self.session.begin_nested():
-                            handler(row)
-                    except RowError as exc:
-                        self.report.errors.append(f"{name}:{reader.line_num}: {exc}")
+            try:
+                self._read(name, path, handler)
+            except Exception as exc:  # UnicodeDecodeError, csv.Error, ...
+                self.report.errors.append(f"{name}: {type(exc).__name__}: {exc}")
+
+    def _read(self, name, path, handler):
+        with path.open(newline="", encoding="utf-8-sig") as fh:
+            reader = csv.DictReader(fh)
+            for row in reader:
+                try:
+                    with self.session.begin_nested():
+                        handler(row)
+                except RowError as exc:
+                    self.report.errors.append(f"{name}:{reader.line_num}: {exc}")
+                except Exception as exc:  # e.g. IntegrityError; savepoint already rolled back
+                    self.report.errors.append(f"{name}:{reader.line_num}: {type(exc).__name__}: {exc}")
 
     def institution(self, row):
         code = _required(row, "code")
@@ -142,10 +153,10 @@ class _Importer:
         code = _required(row, "code")
         inst = self._lookup(Institution, _required(row, "institution_code"), "institution")
         values = {"code": code, "institution_id": inst.id,
-                  **{k: _text(row, k) for k in ("name_fr", "name_ar", "degree_level", "teaching_language",
-                                                "description_fr", "description_ar")},
-                  "duration_years": _int(row, "duration_years"), "annual_fee_mru": _int(row, "annual_fee_mru"),
-                  "places": _int(row, "places"), **_fact(row)}
+                  **{k: _text(row, k) for k in ("degree_level", "teaching_language", "description_fr", "description_ar")},
+                  "name_fr": _required(row, "name_fr"), "name_ar": _required(row, "name_ar"),
+                  "duration_years": _int(row, "duration_years", minimum=1), "annual_fee_mru": _int(row, "annual_fee_mru", minimum=0),
+                  "places": _int(row, "places", minimum=0), **_fact(row)}
         self._upsert(Program, [Program.code == code], values)
 
     def rule(self, row):
@@ -169,7 +180,7 @@ class _Importer:
 
     def cutoff(self, row):
         program = self._lookup(Program, _required(row, "program_code"), "program")
-        year, series = _int(row, "year"), _text(row, "bac_series")
+        year, series = _int(row, "year", 2000, 2100), _text(row, "bac_series")
         if year is None:
             raise RowError("year is required")
         values = {"program_id": program.id, "year": year, "bac_series": series,
@@ -183,20 +194,26 @@ class _Importer:
         inst_code = _text(row, "institution_code")
         inst = self._lookup(Institution, inst_code, "institution") if inst_code else None
         values = {"code": code, "institution_id": inst.id if inst else None,
-                  **{k: _text(row, k) for k in ("name_fr", "name_ar", "steps_fr", "steps_ar", "documents_fr",
-                                                "documents_ar", "deadline", "office_contact")},
+                  **{k: _text(row, k) for k in ("steps_fr", "steps_ar", "documents_fr", "documents_ar",
+                                                "deadline", "office_contact")},
+                  "name_fr": _required(row, "name_fr"), "name_ar": _required(row, "name_ar"),
                   **_fact(row)}
         self._upsert(Procedure, [Procedure.code == code], values)
 
 
 def import_catalog(session: Session, folder: Path, overwrite: bool = False,
                    dry_run: bool = False) -> ImportReport:
+    """Import the CSVs in folder. Commits the given session on success, rolls it back
+    on any error or dry_run."""
     folder = Path(folder)
     importer = _Importer(session, overwrite)
     if not folder.is_dir():
         importer.report.errors.append(f"{folder}: not a directory")
         return importer.report
-    importer.run(folder)
+    try:
+        importer.run(folder)
+    except Exception as exc:
+        importer.report.errors.append(f"{folder}: {type(exc).__name__}: {exc}")
     if importer.report.errors or dry_run:
         session.rollback()
     else:

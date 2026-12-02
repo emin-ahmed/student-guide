@@ -36,7 +36,7 @@ def test_import_reports_bad_rows(db, tmp_path):
     write(tmp_path, "institutions.csv",
           "TA,Institut Test A,,,,,,,,official,",
           "TE,Institut Test E,,,,,,,,estimate,")  # line 3: estimate without basis
-    write(tmp_path, "programs.csv", "P1,TA,Prog,,licence,3,fr,,,,,,,draft,")
+    write(tmp_path, "programs.csv", "P1,TA,Prog,برنامج,licence,3,fr,,,,,,,draft,")
     write(tmp_path, "admission_rules.csv",
           "P1,D,lottery,moyenne:1,,,,,,,draft,",  # line 2: unknown method
           "NOPE,D,open,moyenne:1,,,,,,,draft,",  # line 3: unknown program
@@ -63,13 +63,13 @@ def test_dry_run_writes_nothing(db):
 
 def test_reimport_keeps_approved(db, tmp_path):
     write(tmp_path, "institutions.csv", "TA,Institut Test A,,,,,,,,draft,")
-    write(tmp_path, "programs.csv", "P1,TA,Prog v1,,licence,3,fr,,,,,,,draft,")
+    write(tmp_path, "programs.csv", "P1,TA,Prog v1,برنامج,licence,3,fr,,,,,,,draft,")
     assert import_catalog(db, tmp_path).created == 2
     program = db.scalar(select(Program).where(Program.code == "P1"))
     program.status = "official"
     db.commit()
 
-    write(tmp_path, "programs.csv", "P1,TA,Prog v2,,licence,3,fr,,,,,,,draft,")
+    write(tmp_path, "programs.csv", "P1,TA,Prog v2,برنامج,licence,3,fr,,,,,,,draft,")
     report = import_catalog(db, tmp_path)
     assert report.skipped == 1 and report.updated == 1  # institution is still draft
     db.refresh(program)
@@ -83,3 +83,63 @@ def test_reimport_keeps_approved(db, tmp_path):
 
 def test_missing_folder_is_an_error(db, tmp_path):
     assert import_catalog(db, tmp_path / "nope").errors
+
+
+def seed(tmp_path):
+    write(tmp_path, "institutions.csv", "TA,Institut Test A,معهد,,,,,,,draft,")
+    write(tmp_path, "programs.csv", "P1,TA,Prog,برنامج,licence,3,fr,,,,,,,draft,")
+
+
+def test_nonfinite_numbers_rejected(db, tmp_path):
+    seed(tmp_path)
+    write(tmp_path, "admission_rules.csv",
+          "P1,D,open,math:nan,,,,,,,draft,",
+          "P1,D,open,math:inf,,,,,,,draft,")
+    write(tmp_path, "cutoff_history.csv", "P1,2023,D,NaN,,,draft,", "P1,2023,D,Infinity,,,draft,")
+    report = import_catalog(db, tmp_path)
+    assert len(report.errors) == 4, report.errors
+    for prefix in ("admission_rules.csv:2:", "admission_rules.csv:3:",
+                   "cutoff_history.csv:2:", "cutoff_history.csv:3:"):
+        assert prefix in "\n".join(report.errors)
+
+
+def test_invalid_utf8_is_reported_not_raised(db, tmp_path):
+    seed(tmp_path)
+    (tmp_path / "procedures.csv").write_bytes(b"code,name_fr\nPR1,\xff\xfe\n")
+    report = import_catalog(db, tmp_path)
+    assert report.errors and "procedures.csv" in report.errors[0]
+    assert count(db, Institution) == 0
+
+
+def test_unexpected_db_error_is_reported(db, tmp_path):
+    seed(tmp_path)
+    write(tmp_path, "programs.csv", "P1,TA,Prog,برنامج,licence,3,fr,3000000000,,,,,,draft,")  # int overflow
+    report = import_catalog(db, tmp_path)
+    assert report.errors and report.errors[0].startswith("programs.csv:2:")
+    assert count(db, Institution) == 0
+
+
+def test_names_required(db, tmp_path):
+    seed(tmp_path)
+    write(tmp_path, "programs.csv", "P2,TA,Prog,,licence,3,fr,,,,,,,draft,", "P3,TA,,برنامج,licence,3,fr,,,,,,,draft,")
+    (tmp_path / "procedures.csv").write_text(
+        "code,institution_code,name_fr,name_ar,steps_fr,steps_ar,documents_fr,documents_ar,deadline,"
+        "office_contact,source_url,verified_on,status,basis\nPR1,,Nom,,,,,,,,,,draft,\n", encoding="utf-8")
+    errs = import_catalog(db, tmp_path).errors
+    assert len(errs) == 3 and any(e.startswith("procedures.csv:2:") for e in errs), errs
+
+
+@pytest.mark.parametrize("program_row,rule_or_cutoff", [
+    ("P1,TA,Prog,برنامج,licence,0,fr,,,,,,,draft,", None),
+    ("P1,TA,Prog,برنامج,licence,3,fr,-1,,,,,,draft,", None),
+    ("P1,TA,Prog,برنامج,licence,3,fr,,-5,,,,,draft,", None),
+    ("P1,TA,Prog,برنامج,licence,3,fr,,,,,,,draft,", "P1,1999,D,12,,,draft,"),
+    ("P1,TA,Prog,برنامج,licence,3,fr,,,,,,,draft,", "P1,2023,D,21,,,draft,"),
+])
+def test_range_checks(db, tmp_path, program_row, rule_or_cutoff):
+    seed(tmp_path)
+    write(tmp_path, "programs.csv", program_row)
+    if rule_or_cutoff:
+        write(tmp_path, "cutoff_history.csv", rule_or_cutoff)
+    report = import_catalog(db, tmp_path)
+    assert len(report.errors) == 1, report.errors

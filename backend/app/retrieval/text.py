@@ -7,7 +7,7 @@ _LETTER_MAP = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ة": "ه", "ى
 
 
 def normalize(text: str) -> str:
-    text = _ARABIC_MARKS.sub("", text.lower()).translate(_LETTER_MAP)
-    text = unicodedata.normalize("NFKD", text)
+    text = unicodedata.normalize("NFKD", text.lower())  # first: folds presentation forms
+    text = _ARABIC_MARKS.sub("", text).translate(_LETTER_MAP)
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
     return " ".join(text.split())
