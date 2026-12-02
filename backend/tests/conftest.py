@@ -1,4 +1,6 @@
 """Test setup: env vars first, then imports. Needs the docker db (guide_test)."""
+import hashlib
+import math
 import os
 
 os.environ.setdefault("TEST_DATABASE_URL", "postgresql+psycopg://guide:guide@localhost:5434/guide_test")
@@ -10,6 +12,7 @@ from sqlalchemy import text  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.db.models import apply_schema, engine  # noqa: E402
+from app.retrieval.text import normalize  # noqa: E402
 
 
 @pytest.fixture
@@ -22,3 +25,24 @@ def db():
     with Session(engine) as session:
         yield session
         session.rollback()
+
+
+class FakeEmbedder:
+    """Deterministic 1024-dim vectors from token hashes; no model download."""
+    dim = 1024
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        out = []
+        for t in texts:
+            vec = [0.0] * self.dim
+            for tok in normalize(t).split():
+                h = int.from_bytes(hashlib.sha256(tok.encode()).digest()[:8], "big")
+                vec[h % self.dim] += 1.0 if (h >> 63) == 0 else -1.0
+            norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+            out.append([v / norm for v in vec])
+        return out
+
+
+@pytest.fixture
+def fake_embedder():
+    return FakeEmbedder()
