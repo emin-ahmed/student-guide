@@ -141,8 +141,8 @@ def orientation(body: OrientationIn, brain: Brain = Depends(get_brain),
 
     results = evaluate(profile, repo.load_rules(db))
     views = repo.get_programs(db, [r.program_code for r in results])
-    results = [r for r in results if r.program_code in views]  # never show a program without visible data
     dropped = [r.program_code for r in results if r.program_code not in views]
+    results = [r for r in results if r.program_code in views]  # never show a program without visible data
     if dropped:
         log.warning("Engine results without a visible program dropped: %s", dropped)
     reasons: dict[str, str] = {}

@@ -264,3 +264,15 @@ def test_reason_truncated_to_400_chars(api):
     ai.responses.append(ranking(["PA1", "PA2"], {"PA1": "é" * 900}))
     reason = post(client).json()["results"][0]["reason"]
     assert len(reason) == 400 and reason.endswith("…")
+
+
+def test_result_without_visible_program_is_dropped_and_logged(api, monkeypatch, caplog):
+    client, ai, _ = api
+    real = repo.get_programs
+    monkeypatch.setattr(orientation_api.repo, "get_programs",
+                        lambda db, codes: {k: v for k, v in real(db, codes).items() if k != "PA2"})
+    ai.responses.append(ranking(["PA1"]))
+    with caplog.at_level("WARNING", logger="app.api.orientation"):
+        r = post(client)
+    assert codes(r) == ["PA1"]
+    assert any("dropped" in m and "PA2" in m for m in caplog.messages)
