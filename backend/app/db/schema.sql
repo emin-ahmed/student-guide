@@ -65,7 +65,7 @@ CREATE TABLE cutoff_history (
     first_admitted_rank integer,
     last_admitted_rank integer NOT NULL,
     capacity integer,
-    is_full boolean NOT NULL,
+    is_full boolean,  -- NULL = fill unknown (capacity not published, spec 2026-12-03b)
     source_url text,
     verified_on date,
     status text NOT NULL DEFAULT 'draft',

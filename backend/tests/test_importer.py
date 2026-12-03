@@ -114,6 +114,17 @@ def test_cutoff_row_round_trip(db, tmp_path):
     assert (c.first_admitted_rank, c.last_admitted_rank, c.capacity, c.is_full) == (1, 450, 120, False)
 
 
+def test_blank_is_full_means_unknown_fill(db, tmp_path):
+    """Blank is_full (and capacity): fill unknown, stored as NULL (spec 2026-12-03b)."""
+    seed(tmp_path)
+    write(tmp_path, "cutoff_history.csv",
+          "P1,2025,SN,30,2444,,,https://a.example.test/c,2026-12-03,draft,capacité non publiée")
+    report = import_catalog(db, tmp_path)
+    assert report.errors == [] and report.created == 3
+    c = db.scalar(select(CutoffHistory))
+    assert (c.last_admitted_rank, c.capacity, c.is_full) == (2444, None, None)
+
+
 def test_invalid_utf8_is_reported_not_raised(db, tmp_path):
     seed(tmp_path)
     (tmp_path / "procedures.csv").write_bytes(b"code,name_fr\nPR1,\xff\xfe\n")

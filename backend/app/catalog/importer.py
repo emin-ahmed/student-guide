@@ -56,8 +56,10 @@ def _int(row, key, minimum=None, maximum=None):
     return number
 
 
-def _bool(row, key):
-    value = _required(row, key)
+def _bool(row, key, required=True):
+    value = _required(row, key) if required else _text(row, key)
+    if value is None:
+        return None
     if value not in ("true", "false"):
         raise RowError(f"{key} must be true or false, got {value!r}")
     return value == "true"
@@ -178,7 +180,9 @@ class _Importer:
             raise RowError(f"first_admitted_rank ({first}) is greater than last_admitted_rank ({last})")
         values = {"program_id": program.id, "year": year, "bac_series": series,
                   "first_admitted_rank": first, "last_admitted_rank": last,
-                  "capacity": _int(row, "capacity", minimum=0), "is_full": _bool(row, "is_full"), **_fact(row)}
+                  "capacity": _int(row, "capacity", minimum=0),
+                  "is_full": _bool(row, "is_full", required=False),  # blank = fill unknown (NULL)
+                  **_fact(row)}
         where = [CutoffHistory.program_id == program.id, CutoffHistory.year == year,
                  CutoffHistory.bac_series == series]
         self._upsert(CutoffHistory, where, values)

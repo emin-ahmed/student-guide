@@ -168,6 +168,7 @@ def _check_eligibility(ctx: ToolContext, args: dict) -> dict:
             "institution_name_ar": v.institution_name_ar if v else None,
             "band": r.band.value, "student_rank": r.rank, "years_used": list(r.years_used),
             "filled_years": list(r.filled_years), "unfilled_years": list(r.unfilled_years),
+            "unknown_fill_years": list(r.unknown_fill_years),
             "rank_best": r.rank_best, "rank_worst": r.rank_worst, "cutoff_status": r.cutoff_status,
             "cutoffs": [{"year": c.year, "last_rank": c.last_rank, "first_rank": c.first_rank,
                          "capacity": c.capacity, "is_full": c.is_full, "status": c.status,
@@ -207,8 +208,11 @@ TOOLS: list[dict] = [
          "degree_level": {"type": "string", "description": "e.g. licence, master (optional)."}}}},
     {"name": "check_eligibility",
      "description": "Run the rules engine on the student's bac series and orientation rank (a lower rank is "
-                    "better) and return the programs they are eligible for with admission-chance bands. Falls "
-                    "back to the profile already given in the session when called without arguments.",
+                    "better) and return the programs they are eligible for with admission-chance bands. Each "
+                    "result splits its years into filled_years, unfilled_years (did not fill: every applicant of "
+                    "the series who chose it was admitted) and unknown_fill_years (capacity not published, so "
+                    "whether it filled is unknown; such a cutoff has is_full null). Falls back to the profile "
+                    "already given in the session when called without arguments.",
      "input_schema": {"type": "object", "properties": {
          "bac_series": {"type": "string", "description": "Bac series code, e.g. M, SN, TM, TS, LO, LM, LA."},
          "rank": {"type": ["integer", "string"],

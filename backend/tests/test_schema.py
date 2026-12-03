@@ -71,7 +71,6 @@ def test_cutoff_series_year_is_unique(db):
     {"capacity": -1},
     {"first_admitted_rank": 101},  # first > last
     {"bac_series": None},
-    {"is_full": None},
 ])
 def test_cutoff_checks(db, kw):
     p = _program(db)
@@ -84,3 +83,11 @@ def test_cutoff_valid_row(db):
     p = _program(db)
     db.add(_cutoff(p, first_admitted_rank=1, capacity=0, is_full=False))
     db.flush()
+
+
+def test_cutoff_unknown_fill_allowed(db):
+    """is_full NULL with capacity NULL = fill unknown (capacity not published)."""
+    p = _program(db)
+    db.add(_cutoff(p, capacity=None, is_full=None))
+    db.flush()
+    assert db.query(CutoffHistory).one().is_full is None

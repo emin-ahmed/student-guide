@@ -70,6 +70,7 @@ def test_orientation_returns_engine_bands(api, db):
         assert got[code]["rank_best"] == e.rank_best and got[code]["rank_worst"] == e.rank_worst
         assert got[code]["filled_years"] == list(e.filled_years)
         assert got[code]["unfilled_years"] == list(e.unfilled_years)
+        assert got[code]["unknown_fill_years"] == list(e.unknown_fill_years) == []
     pa1 = got["PA1"]
     assert pa1["band"] == "likely" and pa1["reason"] == "Bon choix."
     assert pa1["institution_name_fr"] and pa1["program_source_url"] == "https://a.example.test/p1"
@@ -81,6 +82,29 @@ def test_orientation_returns_engine_bands(api, db):
         2022: "https://a.example.test/c2", 2023: "https://a.example.test/c1"}
     assert pa1["institution_contact"]["name_fr"]
     assert r.json()["explanation_available"] is True
+
+
+def test_orientation_reports_unknown_fill_years(api, db):
+    """A cutoff with is_full NULL (capacity not published) is reported as unknown fill."""
+    from sqlalchemy import update
+
+    from app.db.models import CutoffHistory
+    db.execute(update(CutoffHistory).where(CutoffHistory.year == 2022).values(is_full=None, capacity=None))
+    db.flush()
+    client, ai, _ = api
+    ai.responses.append(ranking(["PA1", "PA2"]))
+    for rank, band in ((400, "likely"), (99999, "borderline")):
+        r = post(client, rank=rank)
+        assert r.status_code == 200
+        pa1 = next(x for x in r.json()["results"] if x["code"] == "PA1")
+        assert pa1["band"] == band  # never unlikely: 2022 may not have filled
+        assert pa1["unknown_fill_years"] == [2022] and pa1["filled_years"] == [2023]
+        assert (pa1["rank_best"], pa1["rank_worst"]) == (430, None)
+        c = {x["year"]: x for x in pa1["cutoffs"]}
+        assert c[2022]["is_full"] is None and c[2022]["capacity"] is None and c[2023]["is_full"] is True
+        ai.responses.append(ranking(["PA1", "PA2"]))
+    sent = json.loads(ai.calls[0]["messages"][0]["content"])
+    assert next(p for p in sent["programs"] if p["code"] == "PA1")["unknown_fill_years"] == [2022]
 
 
 def test_ranking_cannot_add_ineligible_program(api, db):

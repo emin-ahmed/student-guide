@@ -115,6 +115,21 @@ def test_unfilled_edit_makes_year_non_limiting(api, db):
     assert cutoff(db).is_full is False
 
 
+def test_unknown_fill_listed_and_set_by_admin(api, db):
+    """is_full NULL (fill unknown) is listed as null; null in a PATCH keeps it; true/false sets it."""
+    row = cutoff(db)
+    row.is_full, row.capacity = None, None
+    db.commit()
+    listed = next(x for x in api.get("/api/admin/entries?table=cutoffs", headers=KEY).json() if x["id"] == row.id)
+    assert listed["is_full"] is None and listed["capacity"] is None
+    r = api.patch(f"/api/admin/cutoffs/{row.id}", json={"is_full": None, "basis": "vu"}, headers=KEY)
+    assert r.status_code == 200 and r.json()["is_full"] is None and r.json()["basis"] == "vu"
+    r = api.patch(f"/api/admin/cutoffs/{row.id}", json={"is_full": True}, headers=KEY)
+    assert r.status_code == 200 and r.json()["is_full"] is True
+    db.expire_all()
+    assert cutoff(db).is_full is True
+
+
 def test_unknown_table_404(api):
     assert api.get("/api/admin/entries?table=nope", headers=KEY).status_code == 404
     assert api.patch("/api/admin/nope/1", json={"status": "official"}, headers=KEY).status_code == 404

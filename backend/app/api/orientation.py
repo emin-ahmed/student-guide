@@ -41,7 +41,7 @@ class CutoffOut(BaseModel):
     last_rank: int
     first_rank: int | None = None
     capacity: int | None = None
-    is_full: bool
+    is_full: bool | None  # None = fill unknown (capacity not published)
     status: str
     source_url: str | None = None
     verified_on: date | None = None
@@ -69,6 +69,7 @@ class ResultOut(BaseModel):
     years_used: list[int]
     filled_years: list[int]
     unfilled_years: list[int]
+    unknown_fill_years: list[int]
     rank_best: int | None
     rank_worst: int | None
     cutoff_status: str | None
@@ -164,6 +165,7 @@ def orientation(body: OrientationIn, brain: Brain = Depends(get_brain),
             program_source_url=v.source_url, verified_on=v.verified_on, status=v.status,
             band=r.band.value, rank=r.rank, years_used=list(r.years_used),
             filled_years=list(r.filled_years), unfilled_years=list(r.unfilled_years),
+            unknown_fill_years=list(r.unknown_fill_years),
             rank_best=r.rank_best, rank_worst=r.rank_worst, cutoff_status=r.cutoff_status,
             cutoffs=[CutoffOut(year=c.year, last_rank=c.last_rank, first_rank=c.first_rank,
                                capacity=c.capacity, is_full=c.is_full, status=c.status,

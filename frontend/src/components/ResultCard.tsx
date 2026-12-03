@@ -40,7 +40,9 @@ export default function ResultCard({ result, locale, messages }: { result: Resul
   const cutoffRows = [...result.cutoffs].sort((a, b) => b.year - a.year);
   const programLink = isHttp(result.program_source_url) ? result.program_source_url : null;
   const rowText = (c: CutoffOut) =>
-    (c.is_full ? t.filled : t.unfilled).replace("{year}", String(c.year)).replace("{last_rank}", String(c.last_rank));
+    (c.is_full === null ? t.unknownFill : c.is_full ? t.filled : t.unfilled)
+      .replace("{year}", String(c.year))
+      .replace("{last_rank}", String(c.last_rank));
 
   return (
     <li data-result-card data-band={band} className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
@@ -66,7 +68,12 @@ export default function ResultCard({ result, locale, messages }: { result: Resul
       {cutoffRows.length > 0 && (
         <ul className="mt-2 space-y-1 text-sm">
           {cutoffRows.map((c) => (
-            <li key={c.year} data-cutoff-row={c.year} className="flex flex-wrap items-center gap-2">
+            <li
+              key={c.year}
+              data-cutoff-row={c.year}
+              data-fill={c.is_full === null ? "unknown" : c.is_full ? "filled" : "unfilled"}
+              className="flex flex-wrap items-center gap-2"
+            >
               <span>{rowText(c)}</span>
               <StatusBadge status={c.status} verifiedOn={c.verified_on} messages={messages.sources} />
               {isHttp(c.source_url) && (

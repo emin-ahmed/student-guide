@@ -144,7 +144,8 @@ test("edit cutoff sends PATCH with only changed rank fields and status", async (
   await expect(page.getByLabel("Dernier rang admis")).toHaveValue("120");
   await expect(page.getByLabel("Premier rang admis")).toHaveValue("3");
   await expect(page.getByLabel("Capacité")).toHaveValue("40");
-  await expect(page.getByLabel("Places remplies (complet)")).toBeChecked();
+  await expect(page.getByLabel("Places remplies (complet)")).toHaveValue("true");
+  await expect(page.getByLabel("Places remplies (complet)").locator("option")).toHaveText(["oui", "non"]);
   await page.getByLabel("Dernier rang admis").fill("abc");
   await page.getByRole("button", { name: "Enregistrer" }).click();
   await expect(page.locator("p[role=alert]")).toHaveText("Dernier rang admis invalide (entier supérieur ou égal à 1).");
@@ -154,7 +155,7 @@ test("edit cutoff sends PATCH with only changed rank fields and status", async (
   expect(patch).toBeUndefined();
   await page.getByLabel("Dernier rang admis").fill("125");
   await page.getByLabel("Premier rang admis").fill("");
-  await page.getByLabel("Places remplies (complet)").uncheck();
+  await page.getByLabel("Places remplies (complet)").selectOption("false");
   await page.getByLabel("Statut").selectOption("official");
   await page.getByRole("button", { name: "Enregistrer" }).click();
   await expect(page.getByText("Vérifié le 2026-12-02")).toBeVisible();
@@ -162,7 +163,36 @@ test("edit cutoff sends PATCH with only changed rank fields and status", async (
   expect(patch?.body).toEqual({ status: "official", last_admitted_rank: 125, first_admitted_rank: null, is_full: false });
   expect(JSON.stringify(patch?.body)).not.toContain("score");
   await expect(page.getByLabel("Premier rang admis")).toHaveValue("");
-  await expect(page.getByLabel("Places remplies (complet)")).not.toBeChecked();
+  await expect(page.getByLabel("Places remplies (complet)")).toHaveValue("false");
+});
+
+test("unknown fill shows as inconnu and can be set to filled", async ({ page }) => {
+  const bodies: unknown[] = [];
+  const cutoff = row({ id: 11, label: "UNA-FST-MI 2025 SN", status: "draft", last_admitted_rank: 2444, first_admitted_rank: 503, capacity: null, is_full: null, basis: "capacité non publiée (0 dans la source) ; remplissage inconnu" });
+  await json(page, "**/api/admin/**", (req) => {
+    if (req.method === "PATCH") {
+      bodies.push(req.body);
+      const b = req.body as Row;
+      return { status: 200, body: { ...cutoff, ...b } };
+    }
+    return { status: 200, body: [cutoff] };
+  });
+  await login(page, "/admin/cutoffs");
+  const fill = page.getByLabel("Places remplies (complet)");
+  await expect(fill).toHaveValue("unknown");
+  await expect(fill.locator("option:checked")).toHaveText("inconnu (capacité non publiée)");
+  await expect(page.getByLabel("Capacité", { exact: true })).toHaveValue("");
+  // leaving it unknown sends no is_full
+  await page.getByLabel("Base", { exact: true }).fill("vérifié");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0]).toEqual({ basis: "vérifié" });
+  await fill.selectOption("true");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect.poll(() => bodies.length).toBe(2);
+  expect(bodies[1]).toEqual({ is_full: true });
+  await expect(fill).toHaveValue("true");
+  await expect(fill.locator("option")).toHaveText(["oui", "non"]);
 });
 
 test("cutoff 422 for first rank above last rank is shown in French", async ({ page }) => {

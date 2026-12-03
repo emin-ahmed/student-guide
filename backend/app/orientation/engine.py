@@ -1,6 +1,10 @@
 """Pure rules engine: eligibility and admission-chance band from past admission ranks.
 
 No database, no I/O. A lower rank is better. Ranks are counted within a bac series.
+
+A cutoff's is_full is True (filled), False (did not fill: never limits) or None (fill unknown,
+e.g. the ministry left the capacity unpublished): an unknown year limits `likely` through its
+last rank but can never by itself make a program `unlikely` (spec amendment 2026-12-03b).
 """
 import math
 from dataclasses import dataclass
@@ -34,7 +38,7 @@ class Cutoff:
     year: int
     bac_series: str
     last_rank: int
-    is_full: bool
+    is_full: bool | None  # None = fill unknown (capacity not published)
     status: str
     first_rank: int | None = None
     capacity: int | None = None
@@ -72,6 +76,7 @@ class EligibilityResult:
     rank_worst: int | None
     cutoff_status: str | None
     cutoffs_used: tuple[Cutoff, ...] = ()
+    unknown_fill_years: tuple[int, ...] = ()
 
 
 def _select_cutoffs(cutoffs, series: str, recent_years: int) -> list[Cutoff]:
@@ -81,9 +86,9 @@ def _select_cutoffs(cutoffs, series: str, recent_years: int) -> list[Cutoff]:
 
 
 def _band(rank: int, lo: int, hi: int, all_filled: bool, pct: float, minimum: int) -> Band:
-    if not all_filled:  # a year that did not fill never limits: nobody is "unlikely"
+    if not all_filled:  # an unfilled or unknown-fill year never makes anyone "unlikely"
         return Band.likely if rank <= lo else Band.borderline
-    if lo == hi:  # a single distinct value: +/- margin
+    if lo == hi:  # a single distinct value, every year filled: +/- margin
         margin = max(minimum, math.ceil(round(pct * lo, 9)))
         if abs(rank - lo) <= margin:
             return Band.borderline
@@ -99,10 +104,10 @@ def _evaluate_one(profile, rule, recent_years, pct, minimum) -> EligibilityResul
     if profile.bac_series not in rule.accepted_series:
         return None
 
-    def result(band, used=(), filled=(), unfilled=(), best=None, worst=None, status=None):
+    def result(band, used=(), filled=(), unfilled=(), unknown=(), best=None, worst=None, status=None):
         return EligibilityResult(rule.program_code, band, profile.rank, tuple(c.year for c in used),
                                  tuple(c.year for c in filled), tuple(c.year for c in unfilled),
-                                 best, worst, status, tuple(used))
+                                 best, worst, status, tuple(used), tuple(c.year for c in unknown))
 
     if rule.selection_method in (SelectionMethod.exam, SelectionMethod.dossier):
         return result(Band.eligible_to_apply)
@@ -111,15 +116,18 @@ def _evaluate_one(profile, rule, recent_years, pct, minimum) -> EligibilityResul
     if not used:
         return result(Band.eligible_no_history)
 
-    filled = [c for c in used if c.is_full]
-    unfilled = [c for c in used if not c.is_full]
+    filled = [c for c in used if c.is_full is True]
+    unfilled = [c for c in used if c.is_full is False]
+    unknown = [c for c in used if c.is_full is None]
     status = "estimate" if any(c.status == "estimate" for c in used) else used[-1].status
-    if not filled:
-        return result(Band.likely, used, filled, unfilled, status=status)
-    values = [c.last_rank for c in filled]
+    limiting = filled + unknown  # an unknown year may have filled: its last rank limits "likely"
+    if not limiting:
+        return result(Band.likely, used, filled, unfilled, unknown, status=status)
+    values = [c.last_rank for c in limiting]
     lo, hi = min(values), max(values)
-    band = _band(profile.rank, lo, hi, not unfilled, pct, minimum)
-    return result(band, used, filled, unfilled, lo, None if unfilled else hi, status)
+    all_filled = not unfilled and not unknown
+    band = _band(profile.rank, lo, hi, all_filled, pct, minimum)
+    return result(band, used, filled, unfilled, unknown, lo, hi if all_filled else None, status)
 
 
 def _sort_key(r: EligibilityResult):

@@ -15,7 +15,8 @@ export type CutoffOut = {
   last_rank: number;
   first_rank: number | null;
   capacity: number | null;
-  is_full: boolean;
+  /** null = fill unknown: the ministry did not publish the capacity that year. */
+  is_full: boolean | null;
   status: string;
   source_url: string | null;
   verified_on: string | null;
@@ -43,6 +44,7 @@ export type ResultOut = {
   years_used: number[];
   filled_years: number[];
   unfilled_years: number[];
+  unknown_fill_years: number[];
   rank_best: number | null;
   rank_worst: number | null;
   cutoff_status: string | null;

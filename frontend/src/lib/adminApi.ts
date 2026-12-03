@@ -21,7 +21,7 @@ export type AdminRow = {
   last_admitted_rank?: number | null;
   first_admitted_rank?: number | null;
   capacity?: number | null;
-  is_full?: boolean;
+  is_full?: boolean | null; // null = fill unknown (capacity not published)
 };
 
 export type AdminPatch = {

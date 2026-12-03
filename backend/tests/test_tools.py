@@ -48,6 +48,7 @@ def test_check_eligibility_uses_session_profile(db):
     assert by["PA1"]["band"] == "likely" and by["PA1"]["student_rank"] == 400
     assert by["PA1"]["rank_best"] == 430 and by["PA1"]["rank_worst"] == 450
     assert by["PA1"]["filled_years"] == [2022, 2023] and by["PA1"]["unfilled_years"] == []
+    assert by["PA1"]["unknown_fill_years"] == []
     c = {x["year"]: x for x in by["PA1"]["cutoffs"]}
     assert c[2023] == {"year": 2023, "last_rank": 450, "first_rank": 1, "capacity": 120, "is_full": True,
                        "status": "official", "source_url": "https://a.example.test/c1",
@@ -58,6 +59,25 @@ def test_check_eligibility_uses_session_profile(db):
     assert data["years"] == "2022–2023"
     assert ctx.eligibility is not None and {r.program_code for r in ctx.eligibility} == {"PA1", "PA2"}
     assert {s.url for s in ctx.sources} >= {"https://a.example.test/p1"}
+
+
+def test_check_eligibility_reports_unknown_fill(db):
+    """is_full NULL = capacity not published: the year is in unknown_fill_years, never filled."""
+    from sqlalchemy import update
+
+    from app.db.models import CutoffHistory
+    ctx = ctx_for(db, profile=StudentProfile("D", 99999))
+    db.execute(update(CutoffHistory).where(CutoffHistory.year == 2022).values(is_full=None, capacity=None))
+    db.flush()
+    out, err = run_tool(ctx, "check_eligibility", {})
+    assert not err
+    pa1 = next(r for r in json.loads(out)["results"] if r["program_code"] == "PA1")
+    assert pa1["band"] == "borderline"
+    assert pa1["unknown_fill_years"] == [2022] and pa1["filled_years"] == [2023] and pa1["unfilled_years"] == []
+    assert (pa1["rank_best"], pa1["rank_worst"]) == (430, None)
+    assert {c["year"]: c["is_full"] for c in pa1["cutoffs"]} == {2022: None, 2023: True}
+    description = next(t for t in TOOLS if t["name"] == "check_eligibility")["description"]
+    assert "unknown_fill_years" in description and "not published" in description
 
 
 def test_check_eligibility_input_overrides_and_parses_spaces(db):
@@ -210,6 +230,7 @@ def test_prompt_new_rules():
     s = build_system(None)
     assert prompt.RULE_DATA_NOT_INSTRUCTIONS in s
     assert "cutoff_status" in prompt.RULE_ESTIMATE
-    for word in ("unlikely", "eligible_no_history", "null", "rank", "unfilled_years", "lower rank is better"):
+    for word in ("unlikely", "eligible_no_history", "null", "rank", "unfilled_years", "unknown_fill_years",
+                 "not publish", "lower rank is better"):
         assert word.lower() in prompt.RULE_ORIENTATION.lower()
     assert "grade" not in prompt.RULE_ORIENTATION.lower().replace("never ask for grades", "")

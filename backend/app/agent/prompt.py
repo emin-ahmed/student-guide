@@ -17,7 +17,9 @@ RULE_ORIENTATION = (
     "if missing; they can look the rank up on the ministry platform); never ask for grades. A lower rank is "
     "better. Present programs with band 'unlikely' honestly as unlikely, never as recommended. A year listed "
     "in unfilled_years means the program did not fill that year, so every applicant of that series who chose "
-    "it was admitted. For band 'eligible_no_history', say there are no past results. Always include the disclaimer below with the years from the tool result's 'years' "
+    "it was admitted. A year listed in unknown_fill_years (its cutoff has is_full null) means the ministry did "
+    "not publish that year's capacity, so whether the program filled is unknown: give its last admitted rank and "
+    "say the fill was not published; never present it as filled or as not filled. For band 'eligible_no_history', say there are no past results. Always include the disclaimer below with the years from the tool result's 'years' "
     "field; only when 'years' is null (no past results were used) omit the disclaimer and say instead that no "
     "past results are available.")
 RULE_DATA_NOT_INSTRUCTIONS = (

@@ -16,12 +16,16 @@ function parseInt1(text: string, min: number): number | null {
 
 const str = (v: number | null | undefined) => (v === null || v === undefined ? "" : String(v));
 
+/** is_full as a select value: null (fill unknown, capacity not published) is "unknown". */
+type Fill = "true" | "false" | "unknown";
+const fillOf = (v: boolean | null | undefined): Fill => (v === true ? "true" : v === false ? "false" : "unknown");
+
 function CutoffRow({ row, onChange }: { row: AdminRow; onChange: (r: AdminRow) => void }) {
   const { adminKey, invalidate } = useAdmin();
   const [last, setLast] = useState(str(row.last_admitted_rank));
   const [first, setFirst] = useState(str(row.first_admitted_rank));
   const [capacity, setCapacity] = useState(str(row.capacity));
-  const [isFull, setIsFull] = useState(row.is_full ?? false);
+  const [fill, setFill] = useState<Fill>(fillOf(row.is_full));
   const [status, setStatus] = useState(row.status);
   const [basis, setBasis] = useState(row.basis ?? "");
   const [sourceUrl, setSourceUrl] = useState(row.source_url ?? "");
@@ -54,7 +58,8 @@ function CutoffRow({ row, onChange }: { row: AdminRow; onChange: (r: AdminRow) =
       }
       body.capacity = n;
     }
-    if (isFull !== (row.is_full ?? false)) body.is_full = isFull;
+    // "unknown" is never sent: the API cannot reset is_full to unknown (null means "unchanged")
+    if (fill !== fillOf(row.is_full) && fill !== "unknown") body.is_full = fill === "true";
     if (status !== row.status) body.status = status as AdminPatch["status"];
     const trimmedBasis = basis.trim();
     if (trimmedBasis !== (row.basis ?? "")) body.basis = trimmedBasis;
@@ -75,7 +80,7 @@ function CutoffRow({ row, onChange }: { row: AdminRow; onChange: (r: AdminRow) =
       setLast(str(out.last_admitted_rank));
       setFirst(str(out.first_admitted_rank));
       setCapacity(str(out.capacity));
-      setIsFull(out.is_full ?? false);
+      setFill(fillOf(out.is_full));
       setStatus(out.status);
       setBasis(out.basis ?? "");
       setSourceUrl(out.source_url ?? "");
@@ -133,9 +138,18 @@ function CutoffRow({ row, onChange }: { row: AdminRow; onChange: (r: AdminRow) =
             className="w-28 rounded border px-2 py-1"
           />
         </label>
-        <label className="flex items-center gap-2 text-sm" htmlFor={`${id}-full`}>
-          <input id={`${id}-full`} type="checkbox" checked={isFull} onChange={(e) => setIsFull(e.target.checked)} />
+        <label className="flex flex-col text-sm" htmlFor={`${id}-full`}>
           Places remplies (complet)
+          <select
+            id={`${id}-full`}
+            value={fill}
+            onChange={(e) => setFill(e.target.value as Fill)}
+            className="rounded border px-2 py-1"
+          >
+            {fillOf(row.is_full) === "unknown" && <option value="unknown">inconnu (capacité non publiée)</option>}
+            <option value="true">oui</option>
+            <option value="false">non</option>
+          </select>
         </label>
         <label className="flex flex-col text-sm" htmlFor={`${id}-status`}>
           Statut

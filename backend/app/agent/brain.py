@@ -108,6 +108,7 @@ class Brain:
                 "band": r.band.value, "student_rank": r.rank,
                 "rank_best": r.rank_best, "rank_worst": r.rank_worst,
                 "filled_years": list(r.filled_years), "unfilled_years": list(r.unfilled_years),
+                "unknown_fill_years": list(r.unknown_fill_years),
                 "cutoff_status": r.cutoff_status})
         system = (
             "You help a Mauritanian bac holder compare university programs they are already eligible for. "

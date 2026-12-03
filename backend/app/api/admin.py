@@ -111,7 +111,9 @@ def patch(table: str, row_id: int, body: PatchIn, db: Session = Depends(get_db))
     for key in CUTOFF_ONLY:
         if key in changes and table != "cutoffs":
             raise HTTPException(422, f"{key} is only editable on cutoffs")
-    for key in ("status", "last_admitted_rank", "is_full"):  # NOT NULL columns: null means "unchanged"
+    # status and last_admitted_rank are NOT NULL; is_full may be NULL (fill unknown) but an admin
+    # only ever sets it to true or false, so for all three null means "unchanged".
+    for key in ("status", "last_admitted_rank", "is_full"):
         if changes.get(key) is None:
             changes.pop(key, None)
     url = changes.get("source_url")

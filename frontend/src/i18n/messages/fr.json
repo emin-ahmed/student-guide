@@ -61,6 +61,7 @@
     "rankHint": "Votre rang dans votre série, tel qu'affiché sur la plateforme d'orientation du ministère.",
     "yourRank": "Votre rang",
     "filled": "{year} : dernier admis au rang {last_rank} (complet)",
-    "unfilled": "{year} : places non remplies — tous les candidats de la série admis"
+    "unfilled": "{year} : places non remplies — tous les candidats de la série admis",
+    "unknownFill": "{year} : dernier admis au rang {last_rank} (remplissage non publié)"
   }
 }

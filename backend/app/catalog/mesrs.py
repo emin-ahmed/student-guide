@@ -1,11 +1,19 @@
 """Ministry published ranks -> catalog CSVs.
 
 Usage: python -m app.catalog.mesrs <json_dir> --map data/catalog/mesrs_program_map.csv
-           --out data/catalog/ [--verified-on YYYY-MM-DD] [--universities UNKC,SUPNUM]
+           --out data/catalog/ --verified-on YYYY-MM-DD [--universities UNKC,SUPNUM]
+
+--verified-on is the date the JSON was fetched; it is required so a re-run never claims a
+fetch date it did not do.
 
 <json_dir> holds the public responses of GET /api/affectations/stats/lic/{year}/ saved as
 lic_{year}.json. Only degrees listed in the map are converted; a match is never guessed.
 Degrees of the universities in scope that the map lacks are reported, not converted.
+
+Unpublished capacities (spec amendment 2026-12-03b, ruling R19): a source capacity of 0 with
+students placed means "capacity not published", and its is_full carries no information. Such a
+row is written with capacity and is_full blank (fill unknown). A series is accepted when it had
+a published capacity > 0 or at least one placed student in a fetched year.
 
 Rewrites cutoff_history.csv and the bac_ranking rows of admission_rules.csv that this
 converter wrote before (source_url = SOURCE_URL). Rows written by hand are kept as is;
@@ -108,9 +116,12 @@ def _start_year(degree: dict, param: int) -> int:
     return year
 
 
+_MAY_BE_ZERO = ("capacity", "total_affected_students")
+
+
 def _positive_int(rank: dict, key: str, where: str) -> int:
     value = rank.get(key)
-    if isinstance(value, bool) or not isinstance(value, int) or value < (0 if key == "capacity" else 1):
+    if isinstance(value, bool) or not isinstance(value, int) or value < (0 if key in _MAY_BE_ZERO else 1):
         raise ConvertError(f"{where}: {key} must be a whole number, got {value!r}")
     return value
 
@@ -122,7 +133,7 @@ def _label(degree: dict) -> str:
 def _build(degrees, by_degree, universities, verified_on: str, report: ConvertReport):
     cutoffs: dict[tuple, dict] = {}
     series_ok: dict[str, set] = defaultdict(set)
-    years: dict[str, set] = defaultdict(set)
+    fetched: dict[str, set] = defaultdict(set)  # program -> years with at least one rank item
     labels: dict[str, set] = defaultdict(set)
     seen_degrees = set()
     for param, degree in degrees:
@@ -140,12 +151,18 @@ def _build(degrees, by_degree, universities, verified_on: str, report: ConvertRe
             where = f"lic_{param}.json {code} {series}"
             if series not in SERIES:
                 raise ConvertError(f"{where}: unknown bac series {series!r}")
+            capacity = _positive_int(rank, "capacity", where)
+            placed = _positive_int(rank, "total_affected_students", where)
+            # accepted series are recorded before any rank row is skipped
+            fetched[program].add(year)
+            if capacity > 0 or placed > 0:
+                series_ok[program].add(series)
             if rank.get("first_rank") is None or rank.get("last_rank") is None:
                 report.warnings.append(f"{where}: no first/last rank published, row skipped")
                 continue
             first, last = _positive_int(rank, "first_rank", where), _positive_int(rank, "last_rank", where)
-            capacity = _positive_int(rank, "capacity", where)
-            placed = _positive_int(rank, "total_affected_students", where)
+            if placed == 0:
+                report.warnings.append(f"{where}: ranks published but 0 placed, copied as is")
             if first > last:
                 raise ConvertError(f"{where}: first_rank {first} > last_rank {last}")
             if not isinstance(rank.get("is_full"), bool):
@@ -153,17 +170,20 @@ def _build(degrees, by_degree, universities, verified_on: str, report: ConvertRe
             key = (program, year, series)
             if key in cutoffs:
                 raise ConvertError(f"{where}: duplicate row for {program} {year} {series}")
+            source = f"API publique /api/affectations/stats/lic/{param}/ consultée le {verified_on}"
+            if capacity == 0 and placed > 0:  # R19: capacity not published, fill unknown
+                capacity_out, is_full_out = "", ""
+                basis = (f"{source} ; capacité non publiée (0 dans la source) ; remplissage inconnu ; "
+                         f"{placed} orientés")
+            else:
+                capacity_out, is_full_out = str(capacity), "true" if rank["is_full"] else "false"
+                basis = f"{source} ; capacité {capacity}, {placed} orientés"
             cutoffs[key] = {
                 "program_code": program, "year": str(year), "bac_series": series,
                 "first_admitted_rank": str(first), "last_admitted_rank": str(last),
-                "capacity": str(capacity), "is_full": "true" if rank["is_full"] else "false",
-                "source_url": SOURCE_URL, "verified_on": verified_on, "status": "draft",
-                "basis": (f"API publique /api/affectations/stats/lic/{param}/ consultée le {verified_on} ; "
-                          f"capacité {capacity}, {placed} orientés"),
+                "capacity": capacity_out, "is_full": is_full_out,
+                "source_url": SOURCE_URL, "verified_on": verified_on, "status": "draft", "basis": basis,
             }
-            years[program].add(year)
-            if capacity > 0:
-                series_ok[program].add(series)
     for code in sorted(set(by_degree) - seen_degrees):
         report.warnings.append(f"map: degree {code} ({by_degree[code]}) is in none of the files")
     for code in sorted(labels):
@@ -171,17 +191,19 @@ def _build(degrees, by_degree, universities, verified_on: str, report: ConvertRe
             report.warnings.append(f"{code}: label differs between years: {' | '.join(sorted(labels[code]))}")
 
     rules = {}
-    for program in sorted(years):
+    for program in sorted(fetched):
         accepted = sorted(series_ok[program])
         if not accepted:
-            report.warnings.append(f"{program}: no series with capacity > 0, no admission rule written")
+            report.warnings.append(f"{program}: no series with capacity > 0 or a placed student, "
+                                   "no admission rule written")
             continue
-        listed = ", ".join(str(y) for y in sorted(years[program]))
+        listed = ", ".join(str(y) for y in sorted(fetched[program]))
         rules[program] = {
             "program_code": program, "accepted_series": ";".join(accepted), "selection_method": "bac_ranking",
             "exam_info_fr": "", "exam_info_ar": "", "application_deadline": "",
             "source_url": SOURCE_URL, "verified_on": verified_on, "status": "draft",
-            "basis": (f"Séries ayant une capacité > 0 dans les rangs publiés par le ministère pour {listed} "
+            "basis": (f"Séries ayant une capacité publiée > 0 ou au moins un orienté dans les rangs publiés "
+                      f"par le ministère pour {listed} "
                       f"(API publique /api/affectations/stats/lic/<année>/ consultée le {verified_on})"),
         }
     return cutoffs, rules
@@ -238,7 +260,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("json_dir", type=Path)
     parser.add_argument("--map", type=Path, required=True, dest="map_path")
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--verified-on", type=date.fromisoformat, default=date.today())
+    parser.add_argument("--verified-on", type=date.fromisoformat, required=True,
+                        help="date the JSON files were fetched (YYYY-MM-DD)")
     parser.add_argument("--universities", default="UNKC,SUPNUM",
                         help="university codes whose unmapped degrees are reported")
     args = parser.parse_args(argv)

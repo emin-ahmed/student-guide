@@ -77,7 +77,7 @@ class CutoffHistory(FactMixin, Base):
     first_admitted_rank: Mapped[int | None]
     last_admitted_rank: Mapped[int]
     capacity: Mapped[int | None]
-    is_full: Mapped[bool]
+    is_full: Mapped[bool | None]  # None = fill unknown (capacity not published)
 
 
 class Procedure(FactMixin, Base):

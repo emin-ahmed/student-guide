@@ -36,6 +36,7 @@ function result(over: Record<string, unknown>) {
     years_used: [2023, 2024, 2025],
     filled_years: [2025, 2024],
     unfilled_years: [2023],
+    unknown_fill_years: [],
     rank_best: 110,
     rank_worst: 120,
     cutoff_status: "estimate",
@@ -188,6 +189,48 @@ test("arabic card uses arabic names, chip and year rows in RTL", async ({ page }
   await expect(card.getByText("رتبتك: 100 — آخر المقبولين: 130")).toBeVisible();
   await expect(card.locator('[data-cutoff-row="2025"]')).toContainText("2025: آخر مقبول في الرتبة 120 (مكتمل)");
   await expect(card.locator('[data-cutoff-row="2023"]')).toContainText("2023: لم تكتمل المقاعد — قُبل جميع مترشحي الشعبة");
+});
+
+// Spec amendment 2026-12-03b (R19): a year whose capacity was not published has is_full null.
+function unknownFillResult() {
+  return result({
+    band: "borderline",
+    rank: 3000,
+    years_used: [2025, 2026],
+    filled_years: [],
+    unfilled_years: [2026],
+    unknown_fill_years: [2025],
+    rank_best: 2444,
+    rank_worst: null,
+    cutoff_status: "draft",
+    cutoffs: [
+      cutoff({ year: 2025, first_rank: 503, last_rank: 2444, capacity: null, is_full: null, status: "draft", source_url: "https://etudiants-mesrs.app/affectations-stats", verified_on: "2026-12-03" }),
+      cutoff({ year: 2026, first_rank: 400, last_rank: 3251, capacity: 300, is_full: false, status: "draft", source_url: "https://etudiants-mesrs.app/affectations-stats", verified_on: "2026-12-03" }),
+    ],
+  });
+}
+
+test("unknown-fill year row (fr)", async ({ page }) => {
+  await setup(page, { orientation: { results: [unknownFillResult()], explanation_available: true, disclaimer: "" } });
+  await fillAndSubmit(page);
+  const card = page.locator("[data-result-card]");
+  const row25 = card.locator('[data-cutoff-row="2025"]');
+  await expect(row25).toHaveAttribute("data-fill", "unknown");
+  await expect(row25).toContainText("2025 : dernier admis au rang 2444 (remplissage non publié)");
+  await expect(row25).not.toContainText("complet");
+  await expect(card.locator('[data-cutoff-row="2026"]')).toContainText("2026 : places non remplies — tous les candidats de la série admis");
+  await expect(card.getByText("Admission incertaine")).toBeVisible();
+});
+
+test("unknown-fill year row (ar)", async ({ page }) => {
+  await setup(page, { orientation: { results: [unknownFillResult()], explanation_available: true, disclaimer: "" } });
+  await fillAndSubmit(page, "ar");
+  const card = page.locator("[data-result-card]");
+  const row25 = card.locator('[data-cutoff-row="2025"]');
+  await expect(row25).toHaveAttribute("data-fill", "unknown");
+  await expect(row25).toContainText("2025: آخر مقبول في الرتبة 2444 (لم يُنشر اكتمال المقاعد)");
+  await expect(row25).not.toContainText("(مكتمل)");
+  await expect(card.locator('[data-cutoff-row="2026"]')).toContainText("2026: لم تكتمل المقاعد — قُبل جميع مترشحي الشعبة");
 });
 
 test("network failure shows localized error", async ({ page }) => {

@@ -140,3 +140,57 @@ def test_parse_rank():
     for bad in ("12.5", "0", "", "  ", True, None, "abc", -3, "-3", 12.5):
         with pytest.raises(ValueError):
             parse_rank(bad)
+
+
+# --- unknown fill (is_full None: capacity not published, spec amendment 2026-12-03b) ---
+
+def unknown(*pairs, series="SN", status="draft"):
+    return [(y, series, v, None, status) for y, v in pairs]
+
+
+def test_unfilled_plus_unknown_year():
+    """2026 did not fill at 3251; 2025's fill is unknown at 2444."""
+    r = rule("A", cutoffs=[(2026, "SN", 3251, False, "draft"), *unknown((2025, 2444))])
+    res = one(student(2444), r)
+    assert res.band == Band.likely
+    assert (res.rank_best, res.rank_worst) == (2444, None)
+    assert res.filled_years == () and res.unfilled_years == (2026,) and res.unknown_fill_years == (2025,)
+    assert res.years_used == (2025, 2026)
+    assert one(student(3000), r).band == Band.borderline
+    assert one(student(99999), r).band == Band.borderline  # never unlikely
+
+
+def test_all_years_unknown():
+    r = rule("A", cutoffs=unknown((2024, 800), (2025, 600), (2026, 700)))
+    res = one(student(600), r)
+    assert res.band == Band.likely
+    assert (res.rank_best, res.rank_worst) == (600, None)
+    assert res.unknown_fill_years == (2024, 2025, 2026) and res.filled_years == () and res.unfilled_years == ()
+    assert one(student(601), r).band == Band.borderline
+    assert one(student(99999), r).band == Band.borderline
+
+
+def test_filled_and_unknown_years_have_no_worst():
+    r = rule("A", cutoffs=[*filled((2024, 400), (2026, 450)), *unknown((2025, 300))])
+    res = one(student(99999), r)
+    assert res.band == Band.borderline  # an unknown year may not have filled: not unlikely
+    assert (res.rank_best, res.rank_worst) == (300, None)
+    assert res.filled_years == (2024, 2026) and res.unknown_fill_years == (2025,)
+    assert one(student(300), r).band == Band.likely
+    assert one(student(420), r).band == Band.borderline
+
+
+def test_single_value_margin_not_used_with_unknown_year():
+    """Filled 445 plus unknown 445: one distinct value, but not every year filled."""
+    r = rule("A", cutoffs=[*filled((2026, 445)), *unknown((2025, 445))])
+    assert one(student(445), r).band == Band.likely   # with the margin it would be borderline
+    assert one(student(440), r).band == Band.likely   # with the margin it would be borderline
+    assert one(student(446), r).band == Band.borderline
+    assert one(student(491), r).band == Band.borderline  # with the margin it would be unlikely
+    only = rule("A", cutoffs=unknown((2026, 445)))
+    assert one(student(440), only).band == Band.likely
+    assert one(student(491), only).band == Band.borderline
+
+
+def test_filled_unfilled_years_default_no_unknown():
+    assert one(student(400), rule("A", cutoffs=F3)).unknown_fill_years == ()
