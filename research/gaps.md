@@ -43,3 +43,15 @@ Une ligne par lacune : ce qui manque — où j'ai cherché. Recherche du 2026-12
 - ESP — téléphone — champ vide sur le site ; non trouvé ailleurs (fiche ESP sur mesrs.gov.mr en erreur 500).
 - ESP — règle d'admission — l'accès est par concours (CNIM) après 2e année de prépa ou 3e année de licence ; aucune série de bac ni pondération publiée → pas de ligne `admission_rules` (l'importateur exige `accepted_series` et `weights`).
 - ESP — voie d'accès depuis le bac (prépa IPGEI, orientation ministérielle CNB1 ?) — non documentée sur le site ESP ; ipgei.mr non exploré (hors périmètre des 3 établissements).
+
+## Ministère / procédures nationales
+
+- MIN — procédure de bourse nationale (étapes, pièces, calendrier, montants) — mesrs.gov.mr (annonces : seulement bourses à l'étranger), etudiants-mesrs.app (pages JS « Consultation des résultats de bourse », non lisibles sans API), recherche web : rien d'officiel ; seule une description secondaire (L'Authentique 2023 : sessions CNB1-CNB4, quotas, critères) → pas de ligne MIN-BOURSE.
+- MIN — textes officiels sur mesrs.gov.mr/fr/textes-juridiques — contenu factice (références « 2023-xxx », PDF en 404).
+- MIN — calendrier d'orientation 2026 complet (dates de la 2e session, réorientation, inscription) — seulement par la presse (Madar, Sahel TV) ; pas de communiqué sur mesrs.gov.mr.
+- MIN — procédure de réorientation (changer de filière) — pages JS de la plateforme (« reorient ») ; aucune description publique lisible.
+- MIN — orientation des titulaires d'un bac étranger — mentionnée par Madar/L'Authentique ; pas de procédure détaillée.
+- MIN — fiche officielle « معادلة الشهادات » https://procedures.gov.mr/ar/procedure/606 (et /fr/) — site sans réponse le 2026-12-03 (4 essais curl + WebFetch) ; délais, frais éventuels et texte arabe de la procédure d'équivalence non relevés.
+- MIN — plateforme www.mouadala.gov.mr (formulaire d'équivalence cité par l'arrêté 1611) — sans réponse.
+- MIN — décret 2015-158 en PDF séparé sur fonctionpublique.gov.mr — 404 ; texte lu dans le recueil 2021 à la place.
+- MIN-EQUIVALENCE — étapes et pièces en arabe — source uniquement en français ; colonnes AR vides.
