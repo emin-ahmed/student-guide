@@ -7,16 +7,21 @@ import StatusPill from "@/components/admin/StatusPill";
 import { useEntries } from "@/components/admin/useEntries";
 import { adminApi, adminErrorMessage, isUnauthorized, STATUS_LABELS, type AdminPatch, type AdminRow } from "@/lib/adminApi";
 
-function parseScore(text: string): number | null {
-  const t = text.trim().replace(",", ".");
-  if (!/^\d+(\.\d+)?$/.test(t)) return null;
+function parseInt1(text: string, min: number): number | null {
+  const t = text.trim();
+  if (!/^\d+$/.test(t)) return null;
   const n = Number(t);
-  return n >= 0 && n <= 20 ? n : null;
+  return Number.isSafeInteger(n) && n >= min ? n : null;
 }
+
+const str = (v: number | null | undefined) => (v === null || v === undefined ? "" : String(v));
 
 function CutoffRow({ row, onChange }: { row: AdminRow; onChange: (r: AdminRow) => void }) {
   const { adminKey, invalidate } = useAdmin();
-  const [score, setScore] = useState(String(row.last_admitted_score ?? "").replace(".", ","));
+  const [last, setLast] = useState(str(row.last_admitted_rank));
+  const [first, setFirst] = useState(str(row.first_admitted_rank));
+  const [capacity, setCapacity] = useState(str(row.capacity));
+  const [isFull, setIsFull] = useState(row.is_full ?? false);
   const [status, setStatus] = useState(row.status);
   const [basis, setBasis] = useState(row.basis ?? "");
   const [sourceUrl, setSourceUrl] = useState(row.source_url ?? "");
@@ -25,15 +30,31 @@ function CutoffRow({ row, onChange }: { row: AdminRow; onChange: (r: AdminRow) =
 
   async function save() {
     const body: AdminPatch = {};
-    const originalScore = String(row.last_admitted_score ?? "").replace(".", ",");
-    if (score.trim() !== originalScore) {
-      const n = parseScore(score);
+    if (last.trim() !== str(row.last_admitted_rank)) {
+      const n = parseInt1(last, 1);
       if (n === null) {
-        setError("Score invalide (nombre entre 0 et 20).");
+        setError("Dernier rang admis invalide (entier supérieur ou égal à 1).");
         return;
       }
-      body.last_admitted_score = n;
+      body.last_admitted_rank = n;
     }
+    if (first.trim() !== str(row.first_admitted_rank)) {
+      const n = first.trim() === "" ? null : parseInt1(first, 1);
+      if (first.trim() !== "" && n === null) {
+        setError("Premier rang admis invalide (entier supérieur ou égal à 1).");
+        return;
+      }
+      body.first_admitted_rank = n; // null clears the value
+    }
+    if (capacity.trim() !== str(row.capacity)) {
+      const n = capacity.trim() === "" ? null : parseInt1(capacity, 0);
+      if (capacity.trim() !== "" && n === null) {
+        setError("Capacité invalide (entier supérieur ou égal à 0).");
+        return;
+      }
+      body.capacity = n;
+    }
+    if (isFull !== (row.is_full ?? false)) body.is_full = isFull;
     if (status !== row.status) body.status = status as AdminPatch["status"];
     const trimmedBasis = basis.trim();
     if (trimmedBasis !== (row.basis ?? "")) body.basis = trimmedBasis;
@@ -51,7 +72,10 @@ function CutoffRow({ row, onChange }: { row: AdminRow; onChange: (r: AdminRow) =
     try {
       const out = await adminApi.patch(adminKey, "cutoffs", row.id, body);
       onChange(out);
-      setScore(String(out.last_admitted_score ?? "").replace(".", ","));
+      setLast(str(out.last_admitted_rank));
+      setFirst(str(out.first_admitted_rank));
+      setCapacity(str(out.capacity));
+      setIsFull(out.is_full ?? false);
       setStatus(out.status);
       setBasis(out.basis ?? "");
       setSourceUrl(out.source_url ?? "");
@@ -79,15 +103,39 @@ function CutoffRow({ row, onChange }: { row: AdminRow; onChange: (r: AdminRow) =
         </p>
       )}
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col text-sm" htmlFor={`${id}-score`}>
-          Score
+        <label className="flex flex-col text-sm" htmlFor={`${id}-last`}>
+          Dernier rang admis
           <input
-            id={`${id}-score`}
-            inputMode="decimal"
-            value={score}
-            onChange={(e) => setScore(e.target.value)}
-            className="w-24 rounded border px-2 py-1"
+            id={`${id}-last`}
+            inputMode="numeric"
+            value={last}
+            onChange={(e) => setLast(e.target.value)}
+            className="w-28 rounded border px-2 py-1"
           />
+        </label>
+        <label className="flex flex-col text-sm" htmlFor={`${id}-first`}>
+          Premier rang admis
+          <input
+            id={`${id}-first`}
+            inputMode="numeric"
+            value={first}
+            onChange={(e) => setFirst(e.target.value)}
+            className="w-28 rounded border px-2 py-1"
+          />
+        </label>
+        <label className="flex flex-col text-sm" htmlFor={`${id}-cap`}>
+          Capacité
+          <input
+            id={`${id}-cap`}
+            inputMode="numeric"
+            value={capacity}
+            onChange={(e) => setCapacity(e.target.value)}
+            className="w-28 rounded border px-2 py-1"
+          />
+        </label>
+        <label className="flex items-center gap-2 text-sm" htmlFor={`${id}-full`}>
+          <input id={`${id}-full`} type="checkbox" checked={isFull} onChange={(e) => setIsFull(e.target.checked)} />
+          Places remplies (complet)
         </label>
         <label className="flex flex-col text-sm" htmlFor={`${id}-status`}>
           Statut
@@ -139,7 +187,7 @@ export default function CutoffsPage() {
   const { rows, error, replace } = useEntries("cutoffs", "");
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-lg font-bold">Seuils d&apos;admission</h1>
+      <h1 className="text-lg font-bold">Rangs d&apos;admission</h1>
       {error && (
         <p role="alert" className="text-sm text-red-700">
           {error}

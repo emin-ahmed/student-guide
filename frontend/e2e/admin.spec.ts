@@ -129,28 +129,53 @@ test("blocked_by message renders and unsafe source is not a link", async ({ page
   await expect(page.locator("a[href^='javascript']")).toHaveCount(0);
 });
 
-test("edit cutoff sends PATCH with score and status", async ({ page }) => {
+test("edit cutoff sends PATCH with only changed rank fields and status", async ({ page }) => {
   let patch: { url: string; body: unknown } | undefined;
-  const cutoff = row({ id: 7, label: "ESP-INFO 2024 C", status: "estimate", basis: "Estimation", last_admitted_score: 12.5, year: 2024 });
+  const cutoff = row({ id: 7, label: "ESP-INFO 2024 M", status: "estimate", basis: "Estimation", last_admitted_rank: 120, first_admitted_rank: 3, capacity: 40, is_full: true, year: 2024 });
   await json(page, "**/api/admin/**", (req) => {
     if (req.method === "PATCH") {
       patch = { url: req.url, body: req.body };
-      return { status: 200, body: { ...cutoff, status: "official", last_admitted_score: 13.25, verified_on: "2026-12-02" } };
+      return { status: 200, body: { ...cutoff, status: "official", last_admitted_rank: 125, first_admitted_rank: null, capacity: 40, is_full: false, verified_on: "2026-12-02" } };
     }
     return { status: 200, body: [cutoff] };
   });
   await login(page, "/admin/cutoffs");
-  await expect(page.getByText("ESP-INFO 2024 C")).toBeVisible();
-  await page.getByLabel("Score").fill("abc");
+  await expect(page.getByText("ESP-INFO 2024 M")).toBeVisible();
+  await expect(page.getByLabel("Dernier rang admis")).toHaveValue("120");
+  await expect(page.getByLabel("Premier rang admis")).toHaveValue("3");
+  await expect(page.getByLabel("Capacité")).toHaveValue("40");
+  await expect(page.getByLabel("Places remplies (complet)")).toBeChecked();
+  await page.getByLabel("Dernier rang admis").fill("abc");
   await page.getByRole("button", { name: "Enregistrer" }).click();
-  await expect(page.locator("p[role=alert]")).toHaveText("Score invalide (nombre entre 0 et 20).");
+  await expect(page.locator("p[role=alert]")).toHaveText("Dernier rang admis invalide (entier supérieur ou égal à 1).");
+  await page.getByLabel("Dernier rang admis").fill("0");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.locator("p[role=alert]")).toContainText("invalide");
   expect(patch).toBeUndefined();
-  await page.getByLabel("Score").fill("13,25");
+  await page.getByLabel("Dernier rang admis").fill("125");
+  await page.getByLabel("Premier rang admis").fill("");
+  await page.getByLabel("Places remplies (complet)").uncheck();
   await page.getByLabel("Statut").selectOption("official");
   await page.getByRole("button", { name: "Enregistrer" }).click();
   await expect(page.getByText("Vérifié le 2026-12-02")).toBeVisible();
   expect(patch?.url).toContain("/api/admin/cutoffs/7");
-  expect(patch?.body).toEqual({ status: "official", last_admitted_score: 13.25 });
+  expect(patch?.body).toEqual({ status: "official", last_admitted_rank: 125, first_admitted_rank: null, is_full: false });
+  expect(JSON.stringify(patch?.body)).not.toContain("score");
+  await expect(page.getByLabel("Premier rang admis")).toHaveValue("");
+  await expect(page.getByLabel("Places remplies (complet)")).not.toBeChecked();
+});
+
+test("cutoff 422 for first rank above last rank is shown in French", async ({ page }) => {
+  const cutoff = row({ id: 7, label: "X", last_admitted_rank: 100, first_admitted_rank: null, capacity: null, is_full: true });
+  await json(page, "**/api/admin/**", (req) =>
+    req.method === "PATCH"
+      ? { status: 422, body: { detail: "first_admitted_rank cannot be greater than last_admitted_rank" } }
+      : { status: 200, body: [cutoff] },
+  );
+  await login(page, "/admin/cutoffs");
+  await page.getByLabel("Premier rang admis").fill("200");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.locator("p[role=alert]")).toHaveText("Le premier rang admis ne peut pas dépasser le dernier rang admis.");
 });
 
 test("nav links between admin pages", async ({ page }) => {
@@ -160,9 +185,9 @@ test("nav links between admin pages", async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/cutoffs$/);
 });
 
-test("cutoff with null score can change status without typing a score", async ({ page }) => {
+test("cutoff with null optional ranks can change status without typing any rank", async ({ page }) => {
   let body: unknown;
-  const cutoff = row({ id: 9, label: "X 2024 all", status: "draft", last_admitted_score: null });
+  const cutoff = row({ id: 9, label: "X 2024 all", status: "draft", last_admitted_rank: 50, first_admitted_rank: null, capacity: null, is_full: false });
   await json(page, "**/api/admin/**", (req) => {
     if (req.method === "PATCH") {
       body = req.body;
@@ -181,7 +206,7 @@ test("estimate cutoff with blank basis shows French error without API call", asy
   let patched = false;
   await json(page, "**/api/admin/**", (req) => {
     if (req.method === "PATCH") patched = true;
-    return { status: 200, body: [row({ id: 9, label: "X", last_admitted_score: 10 })] };
+    return { status: 200, body: [row({ id: 9, label: "X", last_admitted_rank: 10, first_admitted_rank: null, capacity: null, is_full: true })] };
   });
   await login(page, "/admin/cutoffs");
   await page.getByLabel("Statut").selectOption("estimate");

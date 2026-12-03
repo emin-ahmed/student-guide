@@ -12,7 +12,10 @@ export type ChatResponse = { reply: string; sources: Source[] };
 
 export type CutoffOut = {
   year: number;
-  score: number;
+  last_rank: number;
+  first_rank: number | null;
+  capacity: number | null;
+  is_full: boolean;
   status: string;
   source_url: string | null;
   verified_on: string | null;
@@ -36,12 +39,13 @@ export type ResultOut = {
   verified_on: string | null;
   status: string;
   band: string;
-  score: number | null;
+  rank: number | null;
   years_used: number[];
-  cutoff_min: number | null;
-  cutoff_max: number | null;
+  filled_years: number[];
+  unfilled_years: number[];
+  rank_best: number | null;
+  rank_worst: number | null;
   cutoff_status: string | null;
-  missing_grades: string[];
   cutoffs: CutoffOut[];
   institution_contact: Record<string, unknown> | null;
   reason: string | null;
@@ -92,20 +96,18 @@ export const api = {
   orientation: (
     sessionId: string,
     bacSeries: string,
-    grades: Record<string, string | number>,
+    rank: string,
     interests: string,
     lang: Locale,
   ) =>
     post<OrientationResponse>("/api/orientation", {
       session_id: sessionId,
       bac_series: bacSeries,
-      grades,
+      rank,
       interests,
       lang,
     }),
   bacSeries: () => request<string[]>("/api/bac-series"),
-  requiredGrades: (series: string) =>
-    request<string[]>(`/api/required-grades?bac_series=${encodeURIComponent(series)}`),
 };
 
 /** Stable per-tab session id (8..64 chars as the backend requires). */

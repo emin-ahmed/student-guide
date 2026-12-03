@@ -18,14 +18,20 @@ export type AdminRow = {
   verified_on: string | null;
   basis: string | null;
   blocked_by: string[];
-  last_admitted_score?: number | null;
+  last_admitted_rank?: number | null;
+  first_admitted_rank?: number | null;
+  capacity?: number | null;
+  is_full?: boolean;
 };
 
 export type AdminPatch = {
   status?: "draft" | "official" | "estimate";
   basis?: string;
   source_url?: string;
-  last_admitted_score?: number;
+  last_admitted_rank?: number;
+  first_admitted_rank?: number | null;
+  capacity?: number | null;
+  is_full?: boolean;
 };
 
 const headers = (key: string) => ({ "X-Admin-Key": key });
@@ -49,6 +55,8 @@ const FR_DETAILS: Record<string, string> = {
     "Une estimation doit indiquer sa base (d'où vient le chiffre).",
   "An approved entry needs a source link (http or https).":
     "Une entrée approuvée doit avoir un lien source (http ou https).",
+  "first_admitted_rank cannot be greater than last_admitted_rank":
+    "Le premier rang admis ne peut pas dépasser le dernier rang admis.",
 };
 
 export function isUnauthorized(e: unknown): boolean {

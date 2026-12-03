@@ -27,40 +27,40 @@
     "verifiedOn": "Vérifié le"
   },
   "orientation": {
-    "heading": "Orientation selon vos notes",
+    "heading": "Orientation selon votre rang",
     "series": "Série du bac",
     "seriesPlaceholder": "Choisir une série",
-    "gradesHeading": "Vos notes (sur 20)",
     "interests": "Centres d'intérêt (facultatif)",
     "interestsPlaceholder": "Ex. : informatique, santé, enseignement",
     "submit": "Voir mes options",
     "loading": "Analyse en cours…",
-    "loadingGrades": "Chargement des matières…",
     "loadError": "Impossible de charger les données. Réessayez plus tard.",
     "networkError": "Impossible de joindre le serveur. Vérifiez votre connexion et réessayez.",
     "genericError": "Une erreur est survenue. Veuillez réessayer.",
-    "empty": "Aucune formation ne correspond à votre série et à vos notes dans les données actuelles.",
+    "empty": "Aucune formation ne correspond à votre série dans les données actuelles.",
     "resultsHeading": "Résultats",
-    "yourScore": "Votre score",
-    "pastResults": "résultats passés",
+    "pastResults": "derniers admis",
     "yearsUsed": "Années utilisées",
     "bands": {
       "likely": "Admission probable",
       "borderline": "Admission incertaine",
       "unlikely": "Admission peu probable",
       "eligible_to_apply": "Éligible au concours / dossier",
-      "eligible_no_history": "Pas de résultats passés",
-      "missing_grades": "Notes manquantes"
+      "eligible_no_history": "Pas de résultats passés"
     },
-    "subjects": {
-      "moyenne": "Moyenne générale",
-      "math": "Mathématiques",
-      "svt": "Sciences naturelles",
-      "pc": "Physique-chimie",
-      "fr": "Français",
-      "ar": "Arabe",
-      "en": "Anglais",
-      "philo": "Philosophie"
-    }
+    "seriesLabels": {
+      "M": "Mathématiques",
+      "SN": "Sciences naturelles",
+      "TM": "Filière technique",
+      "TS": "Génie électrique",
+      "LO": "Lettres originales",
+      "LM": "Lettres modernes",
+      "LA": "Langues"
+    },
+    "rank": "Votre rang",
+    "rankHint": "Votre rang dans votre série, tel qu'affiché sur la plateforme d'orientation du ministère.",
+    "yourRank": "Votre rang",
+    "filled": "{year} : dernier admis au rang {last_rank} (complet)",
+    "unfilled": "{year} : places non remplies — tous les candidats de la série admis"
   }
 }
