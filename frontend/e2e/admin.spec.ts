@@ -279,3 +279,51 @@ test("switching tables never shows the previous table's rows", async ({ page }) 
   await expect(page.getByText("INST-A")).toHaveCount(0);
   await expect(page.getByText("PROG-A")).toBeVisible();
 });
+
+test("approver sees the facts of a program, in RTL for Arabic", async ({ page }) => {
+  const program = row({
+    id: 3, label: "SUPNUM-L-DSI", name_fr: "Licence DSI", name_ar: "إجازة تطوير الأنظمة", degree_level: "licence",
+    duration_years: 3, teaching_language: "fr", annual_fee_mru: 15000, places: 60, description_fr: null, description_ar: null,
+  });
+  await json(page, "**/api/admin/entries**", (req) =>
+    ({ status: 200, body: req.url.includes("table=programs") ? [program] : [] }));
+  await login(page);
+  await page.getByLabel("Table").selectOption("programs");
+  const facts = page.locator("[data-facts]");
+  await expect(facts.locator("[data-fact=name_fr] dd")).toHaveText("Licence DSI");
+  const ar = facts.locator("[data-fact=name_ar] dd");
+  await expect(ar).toHaveText("إجازة تطوير الأنظمة");
+  await expect(ar).toHaveAttribute("dir", "rtl");
+  await expect(facts.locator("[data-fact=annual_fee_mru] dd")).toHaveText("15000 MRU");
+  await expect(facts.locator("[data-fact=places] dd")).toHaveText("60");
+  await expect(facts.locator("[data-fact=duration_years] dd")).toHaveText("3 an(s)");
+  await expect(facts.locator("[data-fact=degree_level] dd")).toHaveText("licence");
+  await expect(facts.locator("[data-fact=teaching_language] dd")).toHaveText("fr");
+  await expect(facts.locator("[data-fact=description_fr] dd")).toHaveText("—");
+});
+
+test("approver sees procedure steps, documents and deadline, and rule series and method", async ({ page }) => {
+  const proc = row({
+    id: 4, label: "UNA-INSCRIPTION", name_fr: "Inscription", name_ar: "التسجيل", steps_fr: "Créer un compte|Déposer le dossier",
+    steps_ar: "إنشاء حساب|إيداع الملف", documents_fr: "Acte de naissance;Photo", documents_ar: "شهادة الميلاد;صورة",
+    deadline: "2026-09-30", office_contact: "Scolarité",
+  });
+  const rule = row({ id: 5, label: "UNA-FST-MI", accepted_series: "M;SN", selection_method: "bac_ranking",
+    application_deadline: null, exam_info_fr: null, exam_info_ar: null });
+  await json(page, "**/api/admin/entries**", (req) => ({
+    status: 200,
+    body: req.url.includes("table=procedures") ? [proc] : req.url.includes("table=admission_rules") ? [rule] : [],
+  }));
+  await login(page);
+  await page.getByLabel("Table").selectOption("procedures");
+  const facts = page.locator("[data-facts]");
+  await expect(facts.locator("[data-fact=steps_fr] li")).toHaveText(["Créer un compte", "Déposer le dossier"]);
+  await expect(facts.locator("[data-fact=steps_ar] dd")).toHaveAttribute("dir", "rtl");
+  await expect(facts.locator("[data-fact=steps_ar] li")).toHaveText(["إنشاء حساب", "إيداع الملف"]);
+  await expect(facts.locator("[data-fact=documents_fr] li")).toHaveText(["Acte de naissance", "Photo"]);
+  await expect(facts.locator("[data-fact=documents_ar] li")).toHaveText(["شهادة الميلاد", "صورة"]);
+  await expect(facts.locator("[data-fact=deadline] dd")).toHaveText("2026-09-30");
+  await page.getByLabel("Table").selectOption("admission_rules");
+  await expect(facts.locator("[data-fact=accepted_series] li")).toHaveText(["M", "SN"]);
+  await expect(facts.locator("[data-fact=selection_method] dd")).toHaveText("bac_ranking");
+});

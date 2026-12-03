@@ -22,6 +22,8 @@ export type AdminRow = {
   first_admitted_rank?: number | null;
   capacity?: number | null;
   is_full?: boolean | null; // null = fill unknown (capacity not published)
+  /** /entries returns every column of the table (names, fees, steps, series...). */
+  [column: string]: unknown;
 };
 
 export type AdminPatch = {

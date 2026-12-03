@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useAdmin } from "@/components/admin/AdminShell";
+import EntryFacts from "@/components/admin/EntryFacts";
 import SourceLink from "@/components/admin/SourceLink";
 import StatusPill from "@/components/admin/StatusPill";
 import { useEntries } from "@/components/admin/useEntries";
@@ -65,6 +66,7 @@ function EntryRow({ table, row, onChange }: { table: TableId; row: AdminRow; onC
         <SourceLink url={row.source_url} />
         {row.verified_on && <span className="text-sm text-gray-600">Vérifié le {row.verified_on}</span>}
       </div>
+      <EntryFacts table={table} row={row} />
       {row.basis && <p className="text-sm">Base : {row.basis}</p>}
       {row.blocked_by.length > 0 && (
         <p className="text-sm text-amber-800">
