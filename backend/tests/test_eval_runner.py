@@ -61,8 +61,10 @@ def good(**over):
     (good(expected_answer=None), "expected_answer"),
     (good(expected_source_contains=""), "expected_source_contains"),
     (good(kind="orientation"), "profile"),
-    (good(kind="orientation", profile={"bac_series": "D", "grades": {"math": 1}}), "moyenne"),
-    (good(profile={"bac_series": "D", "grades": {"moyenne": 1}}), "only allowed"),
+    (good(kind="orientation", profile={"bac_series": "D"}), "rank"),
+    (good(kind="orientation", profile={"bac_series": "D", "rank": 0}), "rank"),
+    (good(kind="orientation", profile={"bac_series": "D", "rank": "12"}), "rank"),
+    (good(profile={"bac_series": "D", "rank": 1}), "only allowed"),
     ("just a string", "mapping"),
 ])
 def test_bad_items_rejected_with_clear_error(bad, msg):
@@ -87,7 +89,7 @@ def test_invalid_yaml_rejected(tmp_path):
 
 # ---------------------------------------------------------------- metrics
 def item(id_, kind="fact", src="example.test/a"):
-    return Item(id_, "fr", kind, "q", "e", src, {"bac_series": "D", "grades": {"moyenne": 1}}
+    return Item(id_, "fr", kind, "q", "e", src, {"bac_series": "D", "rank": 1}
                 if kind == "orientation" else None)
 
 

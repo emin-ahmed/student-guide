@@ -5,14 +5,14 @@ import pytest
 from sqlalchemy import func, select
 
 from app.catalog.importer import import_catalog
-from app.db.models import Institution, Program
+from app.db.models import CutoffHistory, Institution, Program
 
 FIXTURES = Path(__file__).parent / "fixtures" / "catalog"
 HEADERS = {
     "institutions.csv": "code,name_fr,name_ar,city,website,contact_phone,contact_email,source_url,verified_on,status,basis",
     "programs.csv": "code,institution_code,name_fr,name_ar,degree_level,duration_years,teaching_language,annual_fee_mru,places,description_fr,description_ar,source_url,verified_on,status,basis",
-    "admission_rules.csv": "program_code,accepted_series,selection_method,weights,min_average,exam_info_fr,exam_info_ar,application_deadline,source_url,verified_on,status,basis",
-    "cutoff_history.csv": "program_code,year,bac_series,last_admitted_score,source_url,verified_on,status,basis",
+    "admission_rules.csv": "program_code,accepted_series,selection_method,exam_info_fr,exam_info_ar,application_deadline,source_url,verified_on,status,basis",
+    "cutoff_history.csv": "program_code,year,bac_series,first_admitted_rank,last_admitted_rank,capacity,is_full,source_url,verified_on,status,basis",
 }
 
 
@@ -38,19 +38,21 @@ def test_import_reports_bad_rows(db, tmp_path):
           "TE,Institut Test E,,,,,,,,estimate,")  # line 3: estimate without basis
     write(tmp_path, "programs.csv", "P1,TA,Prog,برنامج,licence,3,fr,,,,,,,draft,")
     write(tmp_path, "admission_rules.csv",
-          "P1,D,lottery,moyenne:1,,,,,,,draft,",  # line 2: unknown method
-          "NOPE,D,open,moyenne:1,,,,,,,draft,",  # line 3: unknown program
-          "P1,D,open,,,,,,,,draft,",  # line 4: empty weights
-          "P1,D,open,moyenne:0,,,,,,,draft,",  # line 5: weights sum 0
-          "P1,D,open,moyenne=1,,,,,,,draft,")  # line 6: bad weights format
-    write(tmp_path, "cutoff_history.csv", "P1,2023,D,abc,,,draft,")  # line 2
+          "P1,D,lottery,,,,,,,draft,",  # line 2: unknown method
+          "NOPE,D,open,,,,,,,draft,",  # line 3: unknown program
+          "P1,,open,,,,,,,draft,")  # line 4: no series
+    write(tmp_path, "cutoff_history.csv",
+          "P1,2023,D,,abc,100,true,,,draft,",  # line 2: rank not a number
+          "P1,2023,D,,100,100,maybe,,,draft,",  # line 3: is_full not true/false
+          "P1,2023,D,500,100,100,true,,,draft,",  # line 4: first > last
+          "P1,2023,,,100,100,true,,,draft,")  # line 5: series required
     report = import_catalog(db, tmp_path)
     errs = "\n".join(report.errors)
     for prefix in ("institutions.csv:3:", "admission_rules.csv:2:", "admission_rules.csv:3:",
-                   "admission_rules.csv:4:", "admission_rules.csv:5:", "admission_rules.csv:6:",
-                   "cutoff_history.csv:2:"):
+                   "admission_rules.csv:4:", "cutoff_history.csv:2:", "cutoff_history.csv:3:",
+                   "cutoff_history.csv:4:", "cutoff_history.csv:5:"):
         assert prefix in errs, errs
-    assert len(report.errors) == 7
+    assert len(report.errors) == 8, errs
     assert count(db, Institution) == 0  # errors: nothing committed
 
 
@@ -90,17 +92,26 @@ def seed(tmp_path):
     write(tmp_path, "programs.csv", "P1,TA,Prog,برنامج,licence,3,fr,,,,,,,draft,")
 
 
-def test_nonfinite_numbers_rejected(db, tmp_path):
+def test_nonfinite_and_fractional_ranks_rejected(db, tmp_path):
     seed(tmp_path)
-    write(tmp_path, "admission_rules.csv",
-          "P1,D,open,math:nan,,,,,,,draft,",
-          "P1,D,open,math:inf,,,,,,,draft,")
-    write(tmp_path, "cutoff_history.csv", "P1,2023,D,NaN,,,draft,", "P1,2023,D,Infinity,,,draft,")
+    write(tmp_path, "cutoff_history.csv",
+          "P1,2023,D,,NaN,,true,,,draft,", "P1,2023,D,,Infinity,,true,,,draft,",
+          "P1,2023,D,,12.5,,true,,,draft,", "P1,2023,D,,0,,true,,,draft,",
+          "P1,2023,D,,-4,,true,,,draft,", "P1,2023,D,,,,true,,,draft,")
     report = import_catalog(db, tmp_path)
-    assert len(report.errors) == 4, report.errors
-    for prefix in ("admission_rules.csv:2:", "admission_rules.csv:3:",
-                   "cutoff_history.csv:2:", "cutoff_history.csv:3:"):
-        assert prefix in "\n".join(report.errors)
+    assert len(report.errors) == 6, report.errors
+    for n in range(2, 8):
+        assert f"cutoff_history.csv:{n}:" in "\n".join(report.errors)
+
+
+def test_cutoff_row_round_trip(db, tmp_path):
+    seed(tmp_path)
+    write(tmp_path, "cutoff_history.csv",
+          "P1,2023,D,1,450,120,false,https://a.example.test/c,2026-01-15,official,",
+          "P1,2023,C,,50,,true,,,draft,")
+    assert import_catalog(db, tmp_path).errors == []
+    c = db.scalar(select(CutoffHistory).where(CutoffHistory.bac_series == "D"))
+    assert (c.first_admitted_rank, c.last_admitted_rank, c.capacity, c.is_full) == (1, 450, 120, False)
 
 
 def test_invalid_utf8_is_reported_not_raised(db, tmp_path):
@@ -133,8 +144,8 @@ def test_names_required(db, tmp_path):
     ("P1,TA,Prog,برنامج,licence,0,fr,,,,,,,draft,", None),
     ("P1,TA,Prog,برنامج,licence,3,fr,-1,,,,,,draft,", None),
     ("P1,TA,Prog,برنامج,licence,3,fr,,-5,,,,,draft,", None),
-    ("P1,TA,Prog,برنامج,licence,3,fr,,,,,,,draft,", "P1,1999,D,12,,,draft,"),
-    ("P1,TA,Prog,برنامج,licence,3,fr,,,,,,,draft,", "P1,2023,D,21,,,draft,"),
+    ("P1,TA,Prog,برنامج,licence,3,fr,,,,,,,draft,", "P1,1999,D,,12,,true,,,draft,"),
+    ("P1,TA,Prog,برنامج,licence,3,fr,,,,,,,draft,", "P1,2023,D,,0,,true,,,draft,"),
 ])
 def test_range_checks(db, tmp_path, program_row, rule_or_cutoff):
     seed(tmp_path)

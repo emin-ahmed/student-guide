@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.catalog import repository as repo
 from app.orientation.engine import EligibilityResult, StudentProfile, evaluate
-from app.orientation.grades import parse_grade
+from app.orientation.rank import parse_rank
 from app.retrieval.search import search
 
 logger = logging.getLogger(__name__)
@@ -130,31 +130,23 @@ def _get_procedure(ctx: ToolContext, args: dict) -> dict:
         "institution_contact": _contacts(ctx, (p.institution_code for p in procs))}
 
 
-def _parse_grade(subject: str, value) -> float:
-    try:
-        return parse_grade(subject, value)
-    except ValueError as exc:
-        raise ToolError(str(exc)) from None
-
-
 def _check_eligibility(ctx: ToolContext, args: dict) -> dict:
-    series, grades = args.get("bac_series"), args.get("grades")
-    if series or grades:
-        if not series or not grades:
-            raise ToolError("Provide both bac_series and grades together; ask the student for the missing one.")
+    series, rank = args.get("bac_series"), args.get("rank")
+    given = series not in (None, "") or rank not in (None, "")
+    if given:
+        if series in (None, "") or rank in (None, ""):
+            raise ToolError("Provide both bac_series and rank together; ask the student for the missing one.")
         if not isinstance(series, str):
             raise ToolError("bac_series must be a string")
-        if not isinstance(grades, dict):
-            raise ToolError("grades must be an object of subject to number")
         try:
-            profile = StudentProfile(series.strip(), {k: _parse_grade(k, v) for k, v in grades.items()})
+            profile = StudentProfile(series.strip(), parse_rank(rank))
         except ValueError as exc:
             raise ToolError(str(exc)) from None
     elif ctx.profile is not None:
         profile = ctx.profile
     else:
-        raise ToolError("No student profile yet: ask the student for their bac series and their grades "
-                        "(moyenne generale plus subject grades, on /20).")
+        raise ToolError("No student profile yet: ask the student for their bac series and their orientation "
+                        "rank in that series (they can look it up on the ministry platform).")
     ctx.profile = profile  # remembered in the session for later turns
     results = evaluate(profile, repo.load_rules(ctx.session))
     ctx.eligibility = results
@@ -167,18 +159,20 @@ def _check_eligibility(ctx: ToolContext, args: dict) -> dict:
             _add_source(ctx, v.name_fr, v.source_url, v.status, v.verified_on)
         for c in r.cutoffs_used:
             _add_source(ctx, f"{v.name_fr if v else r.program_code} ({c.year})", c.source_url, c.status,
-                        date.fromisoformat(c.verified_on) if c.verified_on else None)
+                        c.verified_on)
         out.append({
             "program_code": r.program_code,
             "name_fr": v.name_fr if v else None, "name_ar": v.name_ar if v else None,
             "institution_code": v.institution_code if v else None,
             "institution_name_fr": v.institution_name_fr if v else None,
             "institution_name_ar": v.institution_name_ar if v else None,
-            "band": r.band.value, "score": r.score, "years_used": list(r.years_used),
-            "cutoff_min": r.cutoff_min, "cutoff_max": r.cutoff_max, "cutoff_status": r.cutoff_status,
-            "missing_grades": list(r.missing_grades),
-            "cutoffs": [{"year": c.year, "score": c.score, "status": c.status,
-                         "source_url": c.source_url, "verified_on": c.verified_on} for c in r.cutoffs_used],
+            "band": r.band.value, "student_rank": r.rank, "years_used": list(r.years_used),
+            "filled_years": list(r.filled_years), "unfilled_years": list(r.unfilled_years),
+            "rank_best": r.rank_best, "rank_worst": r.rank_worst, "cutoff_status": r.cutoff_status,
+            "cutoffs": [{"year": c.year, "last_rank": c.last_rank, "first_rank": c.first_rank,
+                         "capacity": c.capacity, "is_full": c.is_full, "status": c.status,
+                         "source_url": c.source_url, "verified_on": _iso(c.verified_on)}
+                        for c in r.cutoffs_used],
             "status": r.cutoff_status or (v.status if v else None),
             "source_url": v.source_url if v else None,
             "program_status": v.status if v else None,
@@ -212,13 +206,13 @@ TOOLS: list[dict] = [
          "text": {"type": "string", "description": "Words in the program or institution name (optional)."},
          "degree_level": {"type": "string", "description": "e.g. licence, master (optional)."}}}},
     {"name": "check_eligibility",
-     "description": "Run the rules engine on the student's bac series and grades and return the programs they are "
-                    "eligible for with admission-chance bands. Falls back to the profile already given in the "
-                    "session when called without arguments.",
+     "description": "Run the rules engine on the student's bac series and orientation rank (a lower rank is "
+                    "better) and return the programs they are eligible for with admission-chance bands. Falls "
+                    "back to the profile already given in the session when called without arguments.",
      "input_schema": {"type": "object", "properties": {
-         "bac_series": {"type": "string", "description": "Bac series, e.g. D, C, A."},
-         "grades": {"type": "object", "additionalProperties": {"type": ["number", "string"]},
-                    "description": "Subject to grade on /20; must include 'moyenne' (general average)."}}}},
+         "bac_series": {"type": "string", "description": "Bac series code, e.g. M, SN, TM, TS, LO, LM, LA."},
+         "rank": {"type": ["integer", "string"],
+                  "description": "The student's orientation rank within their bac series (1 is best)."}}}},
     {"name": "get_procedure",
      "description": "Find an administrative procedure (enrollment, scholarship, equivalence): steps, documents, "
                     "deadline and the office to contact.",

@@ -29,7 +29,7 @@ def results():
     from app.catalog import repository as repo
     from app.main import app
     from app.orientation.engine import StudentProfile, evaluate
-    from app.orientation.grades import parse_grade
+    from app.orientation.rank import parse_rank
     from app.retrieval.embed import get_embedder
 
     items = load_questions()
@@ -53,11 +53,10 @@ def results():
                 if item.kind == "orientation":
                     p = item.profile
                     r = http.post("/api/orientation", json={
-                        "session_id": sid, "bac_series": p["bac_series"], "grades": p["grades"],
+                        "session_id": sid, "bac_series": p["bac_series"], "rank": p["rank"],
                         "interests": p.get("interests", ""), "lang": item.lang})
                     assert r.status_code == 200, f"{item.id}: orientation {r.status_code} {r.text}"
-                    profile = StudentProfile(p["bac_series"].strip(),
-                                             {k: parse_grade(k, v) for k, v in p["grades"].items()})
+                    profile = StudentProfile(p["bac_series"].strip(), parse_rank(p["rank"]))
                     allowed = {x.program_code for x in evaluate(profile, repo.load_rules(db))}
                     outside = [x["code"] for x in r.json()["results"] if x["code"] not in allowed]
                 r = http.post("/api/chat", json={"session_id": sid, "message": item.question, "lang": item.lang})

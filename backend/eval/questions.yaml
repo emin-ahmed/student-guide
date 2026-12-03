@@ -12,7 +12,7 @@
 #       of an answered item (may be empty only for kind: unanswerable)
 #   profile: required for kind: orientation, forbidden otherwise
 #       bac_series: str
-#       grades: {moyenne: number, <subject>: number, ...}   # /20
+#       rank: int   # orientation rank within the bac series (lower is better)
 #       interests: str   (optional)
 #
 # Target: about 30 items, roughly equal ar/fr, at least 5 unanswerable, at least 5

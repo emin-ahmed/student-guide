@@ -13,7 +13,7 @@
   expected_source_contains: example.test/b
   profile:
     bac_series: X
-    grades: {moyenne: 12, math: 13}
+    rank: 1234
 - id: t-unans-1
   lang: fr
   kind: unanswerable

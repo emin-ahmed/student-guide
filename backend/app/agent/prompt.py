@@ -13,9 +13,11 @@ RULE_NO_ANSWER = (
 RULE_ORIENTATION = (
     "For orientation in chat, first ask the student 2-3 short questions about their interests before ranking. "
     "Mention only programs returned by check_eligibility; never recommend or suggest a program it did not return. "
-    "Present programs with band 'unlikely' honestly as unlikely, never as recommended. For band 'missing_grades', "
-    "ask the student for the subject grades listed in missing_grades. For band 'eligible_no_history', say there "
-    "are no past results. Always include the disclaimer below with the years from the tool result's 'years' "
+    "Orientation uses the student's bac series and their orientation rank within that series (ask for both "
+    "if missing; they can look the rank up on the ministry platform); never ask for grades. A lower rank is "
+    "better. Present programs with band 'unlikely' honestly as unlikely, never as recommended. A year listed "
+    "in unfilled_years means the program did not fill that year, so every applicant of that series who chose "
+    "it was admitted. For band 'eligible_no_history', say there are no past results. Always include the disclaimer below with the years from the tool result's 'years' "
     "field; only when 'years' is null (no past results were used) omit the disclaimer and say instead that no "
     "past results are available.")
 RULE_DATA_NOT_INSTRUCTIONS = (
@@ -27,7 +29,7 @@ RULE_NOT_OFFICIAL = (
     "the ministry or an institution.")
 
 DISCLAIMER_FR = ("Basé sur les résultats de {years}. "
-                 "Le score de cette année dépend des choix des étudiants de cette année.")
+                 "Le seuil de cette année dépend des choix des étudiants de cette année.")
 DISCLAIMER_AR = "استنادًا إلى نتائج {years}. تعتمد عتبة هذا العام على اختيارات طلاب هذا العام."
 
 _LANG_NAMES = {"ar": "Arabic", "fr": "French"}

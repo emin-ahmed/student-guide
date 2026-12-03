@@ -91,8 +91,8 @@ def test_message_too_long_422(api):
 
 def test_profile_from_tool_is_kept_in_session(api):
     client, ai, store = api
-    ai.responses += [tool_response("check_eligibility", {"bac_series": "D", "grades": {"moyenne": 13.5}}),
+    ai.responses += [tool_response("check_eligibility", {"bac_series": "D", "rank": "1 234"}),
                      text_response("ok")]
     post(client, "Mes notes")
     profile = store.get(SID).profile
-    assert profile is not None and profile.grades["moyenne"] == 13.5
+    assert profile is not None and (profile.bac_series, profile.rank) == ("D", 1234)

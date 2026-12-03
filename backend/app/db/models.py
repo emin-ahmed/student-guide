@@ -3,11 +3,10 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import date
-from decimal import Decimal
 from pathlib import Path
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Date, ForeignKey, Numeric, Text, create_engine, text
+from sqlalchemy import Date, ForeignKey, Text, create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from app.config import settings
@@ -64,8 +63,6 @@ class AdmissionRule(FactMixin, Base):
     program_id: Mapped[int] = mapped_column(ForeignKey("program.id"), unique=True)
     accepted_series: Mapped[str | None] = mapped_column(Text)
     selection_method: Mapped[str | None] = mapped_column(Text)
-    weights: Mapped[str | None] = mapped_column(Text)
-    min_average: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     exam_info_fr: Mapped[str | None] = mapped_column(Text)
     exam_info_ar: Mapped[str | None] = mapped_column(Text)
     application_deadline: Mapped[date | None] = mapped_column(Date)
@@ -76,8 +73,11 @@ class CutoffHistory(FactMixin, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     program_id: Mapped[int] = mapped_column(ForeignKey("program.id"))
     year: Mapped[int]
-    bac_series: Mapped[str | None] = mapped_column(Text)
-    last_admitted_score: Mapped[Decimal] = mapped_column(Numeric(5, 2))
+    bac_series: Mapped[str] = mapped_column(Text)
+    first_admitted_rank: Mapped[int | None]
+    last_admitted_rank: Mapped[int]
+    capacity: Mapped[int | None]
+    is_full: Mapped[bool]
 
 
 class Procedure(FactMixin, Base):

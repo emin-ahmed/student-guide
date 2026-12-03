@@ -107,8 +107,9 @@ def parse_items(data) -> list[Item]:
         profile = raw.get("profile")
         if kind == "orientation":
             if (not isinstance(profile, dict) or not isinstance(profile.get("bac_series"), str)
-                    or not isinstance(profile.get("grades"), dict) or "moyenne" not in profile["grades"]):
-                raise QuestionError(f"{where}: orientation needs profile with bac_series and grades incl. moyenne")
+                    or isinstance(profile.get("rank"), bool) or not isinstance(profile.get("rank"), int)
+                    or profile["rank"] < 1):
+                raise QuestionError(f"{where}: orientation needs profile with bac_series and a rank (integer >= 1)")
         elif profile is not None:
             raise QuestionError(f"{where}: profile is only allowed for kind 'orientation'")
         items.append(Item(id_, lang, kind, _text(raw, "question", where),

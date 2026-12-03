@@ -9,13 +9,11 @@ import csv
 import sys
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.catalog.repository import parse_weights
 from app.db.models import AdmissionRule, CutoffHistory, Institution, Procedure, Program
 
 STATUSES = ("draft", "official", "estimate")
@@ -58,17 +56,11 @@ def _int(row, key, minimum=None, maximum=None):
     return number
 
 
-def _score(row, key, required=False):
-    value = _required(row, key) if required else _text(row, key)
-    if value is None:
-        return None
-    try:
-        number = Decimal(value.replace(",", "."))
-    except InvalidOperation:
-        raise RowError(f"{key} must be a number, got {value!r}") from None
-    if not number.is_finite() or not 0 <= number <= 20:
-        raise RowError(f"{key} must be between 0 and 20, got {value!r}")
-    return number
+def _bool(row, key):
+    value = _required(row, key)
+    if value not in ("true", "false"):
+        raise RowError(f"{key} must be true or false, got {value!r}")
+    return value == "true"
 
 
 def _date(row, key):
@@ -167,26 +159,28 @@ class _Importer:
         series = [s.strip() for s in _required(row, "accepted_series").split(";") if s.strip()]
         if not series:
             raise RowError("accepted_series is required")
-        try:
-            parse_weights(_text(row, "weights"))
-        except ValueError as exc:
-            raise RowError(str(exc)) from None
         values = {"program_id": program.id, "accepted_series": ";".join(series),
-                  "selection_method": method, "weights": _text(row, "weights"),
-                  "min_average": _score(row, "min_average"),
+                  "selection_method": method,
                   "exam_info_fr": _text(row, "exam_info_fr"), "exam_info_ar": _text(row, "exam_info_ar"),
                   "application_deadline": _date(row, "application_deadline"), **_fact(row)}
         self._upsert(AdmissionRule, [AdmissionRule.program_id == program.id], values)
 
     def cutoff(self, row):
         program = self._lookup(Program, _required(row, "program_code"), "program")
-        year, series = _int(row, "year", 2000, 2100), _text(row, "bac_series")
+        year, series = _int(row, "year", 2000, 2100), _required(row, "bac_series")
         if year is None:
             raise RowError("year is required")
+        last = _int(row, "last_admitted_rank", minimum=1)
+        if last is None:
+            raise RowError("last_admitted_rank is required")
+        first = _int(row, "first_admitted_rank", minimum=1)
+        if first is not None and first > last:
+            raise RowError(f"first_admitted_rank ({first}) is greater than last_admitted_rank ({last})")
         values = {"program_id": program.id, "year": year, "bac_series": series,
-                  "last_admitted_score": _score(row, "last_admitted_score", required=True), **_fact(row)}
+                  "first_admitted_rank": first, "last_admitted_rank": last,
+                  "capacity": _int(row, "capacity", minimum=0), "is_full": _bool(row, "is_full"), **_fact(row)}
         where = [CutoffHistory.program_id == program.id, CutoffHistory.year == year,
-                 CutoffHistory.bac_series.is_(None) if series is None else CutoffHistory.bac_series == series]
+                 CutoffHistory.bac_series == series]
         self._upsert(CutoffHistory, where, values)
 
     def procedure(self, row):

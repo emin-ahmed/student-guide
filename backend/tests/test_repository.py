@@ -5,7 +5,7 @@ from sqlalchemy import select
 from app.catalog.importer import import_catalog
 from app.catalog.repository import (
     VISIBLE_STATUSES, find_procedures, get_programs, institution_contacts, list_bac_series, load_rules,
-    query_programs, required_grades,
+    query_programs,
 )
 from app.db.models import AdmissionRule, CutoffHistory, Institution, Procedure, Program
 from app.orientation.engine import SelectionMethod
@@ -67,10 +67,11 @@ def test_official_rule_ignores_draft_cutoffs(db):
     rule = rules["PA1"]
     assert rule.accepted_series == frozenset({"D", "C"})
     assert rule.selection_method is SelectionMethod.bac_ranking
-    assert rule.weights == {"moyenne": 1.0, "math": 2.0}
-    assert rule.min_average == 10.0
-    assert sorted((c.year, c.score, c.bac_series) for c in rule.cutoffs) == [
-        (2022, 12.0, None), (2023, 12.5, "D")]  # the 2024 draft cutoff is excluded
+    assert sorted((c.year, c.bac_series, c.last_rank, c.first_rank, c.capacity, c.is_full)
+                  for c in rule.cutoffs) == [
+        (2022, "D", 430, None, 120, True), (2023, "D", 450, 1, 120, True)]  # the 2024 draft cutoff is excluded
+    assert rule.cutoffs[1].source_url == "https://a.example.test/c1"
+    assert rule.cutoffs[1].verified_on.isoformat() == "2026-01-15"
 
 
 def test_draft_rule_not_used(db):
@@ -100,12 +101,16 @@ def test_find_procedures_matches_arabic_variants(db):
     assert find_procedures(db, "Inscription", institution_code="TB") == []
 
 
-def test_list_series_and_required_grades(db):
+def test_list_series(db):
     loaded(db)
     assert list_bac_series(db) == ["A", "C", "D"]
-    assert required_grades(db, "D") == ["math", "moyenne", "svt"]
-    assert required_grades(db, "A") == ["moyenne"]
-    assert required_grades(db, "Z") == []
+
+
+def test_draft_program_cutoffs_not_loaded(db):
+    loaded(db)
+    db.scalar(select(Program).where(Program.code == "PA1")).status = "draft"
+    db.flush()
+    assert "PA1" not in {r.program_code for r in load_rules(db)}
 
 
 def test_institution_contacts_visible_only(db):

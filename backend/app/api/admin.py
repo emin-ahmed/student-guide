@@ -1,4 +1,4 @@
-"""Admin API: review drafts, approve them as official/estimate, correct a cutoff score."""
+"""Admin API: review drafts, approve them as official/estimate, correct a cutoff's ranks."""
 import secrets
 from datetime import date
 from decimal import Decimal
@@ -42,7 +42,13 @@ class PatchIn(BaseModel):
     status: Status | None = None
     basis: str | None = None
     source_url: str | None = None
-    last_admitted_score: float | None = Field(default=None, ge=0, le=20, allow_inf_nan=False)
+    last_admitted_rank: int | None = Field(default=None, ge=1, strict=True)
+    first_admitted_rank: int | None = Field(default=None, ge=1, strict=True)
+    capacity: int | None = Field(default=None, ge=0, strict=True)
+    is_full: bool | None = Field(default=None, strict=True)
+
+
+CUTOFF_ONLY = ("last_admitted_rank", "first_admitted_rank", "capacity", "is_full")
 
 
 def _model(table: str):
@@ -102,12 +108,12 @@ def entries(table: str, status: Status | None = None, db: Session = Depends(get_
 def patch(table: str, row_id: int, body: PatchIn, db: Session = Depends(get_db)):
     model = _model(table)
     changes = {k: getattr(body, k) for k in body.model_fields_set}
-    if "last_admitted_score" in changes and table != "cutoffs":
-        raise HTTPException(422, "last_admitted_score is only editable on cutoffs")
-    if changes.get("status") is None:
-        changes.pop("status", None)
-    if changes.get("last_admitted_score") is None:
-        changes.pop("last_admitted_score", None)
+    for key in CUTOFF_ONLY:
+        if key in changes and table != "cutoffs":
+            raise HTTPException(422, f"{key} is only editable on cutoffs")
+    for key in ("status", "last_admitted_rank", "is_full"):  # NOT NULL columns: null means "unchanged"
+        if changes.get(key) is None:
+            changes.pop(key, None)
     url = changes.get("source_url")
     if url and not url.startswith(("http://", "https://")):
         raise HTTPException(422, NEEDS_SOURCE)
@@ -116,6 +122,9 @@ def patch(table: str, row_id: int, body: PatchIn, db: Session = Depends(get_db))
         raise HTTPException(404, f"No {table} entry with id {row_id}")
     for key, value in changes.items():
         setattr(row, key, value)
+    if table == "cutoffs" and row.first_admitted_rank is not None and row.first_admitted_rank > row.last_admitted_rank:
+        db.rollback()
+        raise HTTPException(422, "first_admitted_rank cannot be greater than last_admitted_rank")
     if row.status == "estimate" and not (row.basis or "").strip():
         db.rollback()
         raise HTTPException(422, ESTIMATE_NEEDS_BASIS)

@@ -39,14 +39,20 @@ def test_query_programs_tool_returns_sources(db):
 
 
 def test_check_eligibility_uses_session_profile(db):
-    ctx = ctx_for(db, profile=StudentProfile("D", {"moyenne": 14, "math": 15}))
+    ctx = ctx_for(db, profile=StudentProfile("D", 400))
     out, err = run_tool(ctx, "check_eligibility", {})
     assert not err
     data = json.loads(out)
     by = {r["program_code"]: r for r in data["results"]}
     assert set(by) == {"PA1", "PA2"}
-    assert by["PA1"]["band"] == "likely" and by["PA1"]["score"] == 14.67
-    assert by["PA1"]["cutoff_min"] == 12.0 and by["PA1"]["cutoff_max"] == 12.5
+    assert by["PA1"]["band"] == "likely" and by["PA1"]["student_rank"] == 400
+    assert by["PA1"]["rank_best"] == 430 and by["PA1"]["rank_worst"] == 450
+    assert by["PA1"]["filled_years"] == [2022, 2023] and by["PA1"]["unfilled_years"] == []
+    c = {x["year"]: x for x in by["PA1"]["cutoffs"]}
+    assert c[2023] == {"year": 2023, "last_rank": 450, "first_rank": 1, "capacity": 120, "is_full": True,
+                       "status": "official", "source_url": "https://a.example.test/c1",
+                       "verified_on": "2026-01-15"}
+    assert {"https://a.example.test/c1", "https://a.example.test/c2"} <= {s.url for s in ctx.sources}
     assert by["PA1"]["name_fr"] == "Licence Test Alpha" and by["PA1"]["institution_code"] == "TA"
     assert by["PA1"]["source_url"] == "https://a.example.test/p1"
     assert data["years"] == "2022–2023"
@@ -54,12 +60,12 @@ def test_check_eligibility_uses_session_profile(db):
     assert {s.url for s in ctx.sources} >= {"https://a.example.test/p1"}
 
 
-def test_check_eligibility_input_overrides_and_parses_commas(db):
-    ctx = ctx_for(db, profile=StudentProfile("A", {"moyenne": 10}))
-    out, err = run_tool(ctx, "check_eligibility",
-                        {"bac_series": "D", "grades": {"moyenne": "13,5", "math": 12}})
+def test_check_eligibility_input_overrides_and_parses_spaces(db):
+    ctx = ctx_for(db, profile=StudentProfile("A", 10))
+    out, err = run_tool(ctx, "check_eligibility", {"bac_series": "D", "rank": "1 234"})
     assert not err
     assert {r["program_code"] for r in json.loads(out)["results"]} == {"PA1", "PA2"}
+    assert ctx.profile == StudentProfile("D", 1234)
 
 
 def test_check_eligibility_without_profile_asks(db):
@@ -71,14 +77,13 @@ def test_check_eligibility_without_profile_asks(db):
     assert ctx.eligibility is None
 
 
-def test_check_eligibility_bad_grade(db):
+def test_check_eligibility_bad_rank(db):
     ctx = ctx_for(db)
-    out, err = run_tool(ctx, "check_eligibility", {"bac_series": "D", "grades": {"moyenne": 25}})
-    assert err is True and "25" in out
-    out, err = run_tool(ctx, "check_eligibility", {"bac_series": "D", "grades": {"moyenne": "abc"}})
-    assert err is True
-    out, err = run_tool(ctx, "check_eligibility", {"bac_series": "D", "grades": {"math": 12}})
-    assert err is True  # moyenne missing
+    for bad in (0, -5, "abc", "12.5", True, 3.5, []):
+        out, err = run_tool(ctx, "check_eligibility", {"bac_series": "D", "rank": bad})
+        assert err is True, bad
+    out, err = run_tool(ctx, "check_eligibility", {"rank": 40})
+    assert err is True and "both" in out
 
 
 def test_unknown_tool(db):
@@ -127,7 +132,7 @@ def test_system_prompt_rules():
                  prompt.RULE_ORIENTATION, prompt.RULE_OFF_TOPIC, prompt.RULE_NOT_OFFICIAL):
         assert rule in system
     assert "never claim to be an official ministry service" in system.lower()
-    assert "Basé sur les résultats de {years}. Le score de cette année dépend des choix des étudiants de cette année." in system
+    assert "Basé sur les résultats de {years}. Le seuil de cette année dépend des choix des étudiants de cette année." in system
     assert "استنادًا إلى نتائج {years}. تعتمد عتبة هذا العام على اختيارات طلاب هذا العام." in system
     assert "Arabic" in system and "French" in build_system("fr")
     assert "preferred" not in build_system(None)
@@ -136,8 +141,8 @@ def test_system_prompt_rules():
 def test_malformed_inputs_return_error(db):
     ctx = ctx_for(db)
     bad = [("search_documents", {"query": 5}), ("get_procedure", {"text": ["a"]}),
-           ("query_programs", {"text": 5}), ("check_eligibility", {"bac_series": 5, "grades": {"moyenne": 1}}),
-           ("check_eligibility", {"bac_series": "D", "grades": [1]}), ("get_procedure", "x"),
+           ("query_programs", {"text": 5}), ("check_eligibility", {"bac_series": 5, "rank": 1}),
+           ("check_eligibility", {"bac_series": "D", "rank": [1]}), ("get_procedure", "x"),
            ("query_programs", ["x"])]
     for name, inp in bad:
         out, err = run_tool(ctx, name, inp)
@@ -167,7 +172,7 @@ def test_db_error_does_not_poison_session(db):
 
 
 def test_cutoffs_carry_own_source_and_status(db):
-    ctx = ctx_for(db, profile=StudentProfile("D", {"moyenne": 14, "math": 15}))
+    ctx = ctx_for(db, profile=StudentProfile("D", 400))
     out, err = run_tool(ctx, "check_eligibility", {})
     r = {x["program_code"]: x for x in json.loads(out)["results"]}["PA1"]
     assert r["status"] == "official"
@@ -179,7 +184,7 @@ def test_cutoffs_carry_own_source_and_status(db):
 def test_estimate_cutoff_source_is_estimate(db):
     from sqlalchemy import select
     from app.db.models import CutoffHistory
-    ctx = ctx_for(db, profile=StudentProfile("D", {"moyenne": 14, "math": 15}))
+    ctx = ctx_for(db, profile=StudentProfile("D", 400))
     c = db.scalar(select(CutoffHistory).where(CutoffHistory.source_url == "https://a.example.test/c1"))
     c.status, c.basis = "estimate", "estimation"
     db.flush()
@@ -193,7 +198,7 @@ def test_estimate_cutoff_source_is_estimate(db):
 def test_years_single_and_none(db):
     from sqlalchemy import select
     from app.db.models import CutoffHistory
-    ctx = ctx_for(db, profile=StudentProfile("D", {"moyenne": 14, "math": 15}))
+    ctx = ctx_for(db, profile=StudentProfile("D", 400))
     db.delete(db.scalar(select(CutoffHistory).where(CutoffHistory.year == 2022)))
     db.flush()
     assert json.loads(run_tool(ctx, "check_eligibility", {})[0])["years"] == "2023"
@@ -205,5 +210,6 @@ def test_prompt_new_rules():
     s = build_system(None)
     assert prompt.RULE_DATA_NOT_INSTRUCTIONS in s
     assert "cutoff_status" in prompt.RULE_ESTIMATE
-    for word in ("unlikely", "missing_grades", "eligible_no_history", "null"):
-        assert word in prompt.RULE_ORIENTATION
+    for word in ("unlikely", "eligible_no_history", "null", "rank", "unfilled_years", "lower rank is better"):
+        assert word.lower() in prompt.RULE_ORIENTATION.lower()
+    assert "grade" not in prompt.RULE_ORIENTATION.lower().replace("never ask for grades", "")

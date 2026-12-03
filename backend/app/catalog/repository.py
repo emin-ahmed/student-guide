@@ -4,7 +4,6 @@ A row is visible when its own status is in VISIBLE_STATUSES and so is the status
 of every row it hangs from (institution -> program -> rule/cutoff).
 """
 import logging
-import math
 from dataclasses import dataclass
 from datetime import date
 
@@ -55,32 +54,6 @@ class ProcedureView:
     source_url: str | None
     verified_on: date | None
     status: str
-
-
-def parse_weights(raw: str | None) -> dict[str, float]:
-    """Parse 'key:number;key:number'. Raises ValueError if malformed, empty or summing to 0."""
-    weights: dict[str, float] = {}
-    for part in (raw or "").split(";"):
-        if not part.strip():
-            continue
-        key, sep, value = part.partition(":")
-        key = key.strip()
-        if not sep or not key:
-            raise ValueError(f"bad weight {part.strip()!r}, expected key:number")
-        try:
-            number = float(value)
-        except ValueError:
-            raise ValueError(f"bad weight {part.strip()!r}, expected key:number") from None
-        if not math.isfinite(number):
-            raise ValueError(f"non-finite weight {part.strip()!r}")
-        if number < 0:
-            raise ValueError(f"negative weight {part.strip()!r}")
-        weights[key] = number
-    if not weights:
-        raise ValueError("weights are empty")
-    if sum(weights.values()) <= 0:
-        raise ValueError("weights sum to 0")
-    return weights
 
 
 def _split(raw: str | None, sep: str) -> list[str]:
@@ -168,34 +141,24 @@ def load_rules(session: Session) -> list[ProgramRule]:
     cutoffs: dict[int, list[Cutoff]] = {}
     for c in session.scalars(cutoffs_stmt):
         cutoffs.setdefault(c.program_id, []).append(
-            Cutoff(c.year, float(c.last_admitted_score), c.status, c.bac_series, c.source_url,
-                   c.verified_on.isoformat() if c.verified_on else None))
+            Cutoff(year=c.year, bac_series=c.bac_series, last_rank=c.last_admitted_rank, is_full=c.is_full,
+                   status=c.status, first_rank=c.first_admitted_rank, capacity=c.capacity,
+                   source_url=c.source_url, verified_on=c.verified_on))
     rules = []
     for rule, program in session.execute(rules_stmt):
         if not rule.selection_method:
             logger.warning("skipping rule for %s: no selection_method", program.code)
             continue
-        try:
-            weights = parse_weights(rule.weights)
-        except ValueError as exc:
-            logger.warning("skipping rule for %s: %s", program.code, exc)
-            continue  # unusable rule: the engine cannot score it
         rules.append(ProgramRule(
             program_code=program.code,
             accepted_series=frozenset(_split(rule.accepted_series, ";")),
             selection_method=SelectionMethod(rule.selection_method),
-            weights=weights,
-            min_average=float(rule.min_average) if rule.min_average is not None else None,
-            cutoffs=tuple(sorted(cutoffs.get(program.id, []), key=lambda c: (c.year, c.bac_series or "")))))
+            cutoffs=tuple(sorted(cutoffs.get(program.id, []), key=lambda c: (c.year, c.bac_series)))))
     return rules
 
 
 def list_bac_series(session: Session) -> list[str]:
     return sorted({s for r in load_rules(session) for s in r.accepted_series})
-
-
-def required_grades(session: Session, bac_series: str) -> list[str]:
-    return sorted({k for r in load_rules(session) if bac_series in r.accepted_series for k in r.weights})
 
 
 def institution_contacts(session: Session, codes: list[str]) -> dict[str, dict]:

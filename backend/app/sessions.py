@@ -1,4 +1,4 @@
-"""In-memory session store. Grades and chat history live here only, never in the database."""
+"""In-memory session store. The student rank and chat history live here only, never in the database."""
 import threading
 import time
 from dataclasses import dataclass, field

@@ -10,7 +10,7 @@ from app.agent.brain import AIUnavailable, Brain
 from app.api.chat import get_brain, get_db
 from app.catalog import repository as repo
 from app.orientation.engine import EligibilityResult, StudentProfile, evaluate
-from app.orientation.grades import parse_grade
+from app.orientation.rank import parse_rank
 from app.sessions import sessions
 
 log = logging.getLogger(__name__)
@@ -18,13 +18,12 @@ router = APIRouter()
 MAX_REASON = 400
 
 DISCLAIMER = {
-    "fr": "Basé sur les résultats de {years}. Le score de cette année dépend des choix des étudiants de cette année.",
+    "fr": "Basé sur les résultats de {years}. Le seuil de cette année dépend des choix des étudiants de cette année.",
     "ar": "استنادًا إلى نتائج {years}. تعتمد عتبة هذا العام على اختيارات طلاب هذا العام.",
 }
 ERRORS = {
-    "grades": {"fr": "Les notes doivent être des nombres entre 0 et 20.",
-               "ar": "يجب أن تكون العلامات أرقامًا بين 0 و20."},
-    "moyenne": {"fr": "La moyenne générale est obligatoire.", "ar": "المعدل العام مطلوب."},
+    "rank": {"fr": "Le rang doit être un nombre entier supérieur ou égal à 1.",
+             "ar": "يجب أن تكون الرتبة عددًا صحيحًا أكبر من أو يساوي 1."},
     "series": {"fr": "Série du bac inconnue.", "ar": "شعبة البكالوريا غير معروفة."},
 }
 
@@ -32,17 +31,20 @@ ERRORS = {
 class OrientationIn(BaseModel):
     session_id: str = Field(min_length=8, max_length=64)
     bac_series: str = Field(min_length=1, max_length=20)
-    grades: dict[str, Any]  # parse_grade decides (rejects bool/null/blank)
+    rank: Any  # str | int on the wire; parse_rank decides, so bool/float/blank get the localized 422
     interests: str = Field(default="", max_length=500)
     lang: Literal["ar", "fr"]
 
 
 class CutoffOut(BaseModel):
     year: int
-    score: float
+    last_rank: int
+    first_rank: int | None = None
+    capacity: int | None = None
+    is_full: bool
     status: str
     source_url: str | None = None
-    verified_on: str | None = None
+    verified_on: date | None = None
 
 
 class ResultOut(BaseModel):
@@ -63,12 +65,13 @@ class ResultOut(BaseModel):
     verified_on: date | None
     status: str
     band: str
-    score: float | None
+    rank: int | None
     years_used: list[int]
-    cutoff_min: float | None
-    cutoff_max: float | None
+    filled_years: list[int]
+    unfilled_years: list[int]
+    rank_best: int | None
+    rank_worst: int | None
     cutoff_status: str | None
-    missing_grades: list[str]
     cutoffs: list[CutoffOut]
     institution_contact: dict | None
     reason: str | None
@@ -111,24 +114,15 @@ def _profile(body: OrientationIn) -> StudentProfile:
     def fail(key):
         return HTTPException(status_code=422, detail=ERRORS[key][lang])
 
-    moyenne = body.grades.get("moyenne")
-    if moyenne is None or (isinstance(moyenne, str) and not moyenne.strip()):
-        raise fail("moyenne")
     try:
-        grades = {k: parse_grade(k, v) for k, v in body.grades.items()}
-        return StudentProfile(body.bac_series.strip(), grades)
+        return StudentProfile(body.bac_series.strip(), parse_rank(body.rank))
     except ValueError:
-        raise fail("grades") from None
+        raise fail("rank") from None
 
 
 @router.get("/bac-series", response_model=list[str])
 def bac_series(db: Session = Depends(get_db)):
     return repo.list_bac_series(db)
-
-
-@router.get("/required-grades", response_model=list[str])
-def required_grades(bac_series: str, db: Session = Depends(get_db)):
-    return repo.required_grades(db, bac_series)
 
 
 @router.post("/orientation", response_model=OrientationOut)
@@ -168,11 +162,12 @@ def orientation(body: OrientationIn, brain: Brain = Depends(get_brain),
             teaching_language=v.teaching_language, annual_fee_mru=v.annual_fee_mru, places=v.places,
             description_fr=v.description_fr, description_ar=v.description_ar,
             program_source_url=v.source_url, verified_on=v.verified_on, status=v.status,
-            band=r.band.value, score=r.score, years_used=list(r.years_used),
-            cutoff_min=r.cutoff_min, cutoff_max=r.cutoff_max, cutoff_status=r.cutoff_status,
-            missing_grades=list(r.missing_grades),
-            cutoffs=[CutoffOut(year=c.year, score=c.score, status=c.status, source_url=c.source_url,
-                               verified_on=c.verified_on) for c in r.cutoffs_used],
+            band=r.band.value, rank=r.rank, years_used=list(r.years_used),
+            filled_years=list(r.filled_years), unfilled_years=list(r.unfilled_years),
+            rank_best=r.rank_best, rank_worst=r.rank_worst, cutoff_status=r.cutoff_status,
+            cutoffs=[CutoffOut(year=c.year, last_rank=c.last_rank, first_rank=c.first_rank,
+                               capacity=c.capacity, is_full=c.is_full, status=c.status,
+                               source_url=c.source_url, verified_on=c.verified_on) for c in r.cutoffs_used],
             institution_contact=contacts.get(v.institution_code), reason=reasons.get(r.program_code)))
     years = format_years(y for r in results for y in r.years_used)
     return OrientationOut(results=out, explanation_available=explained,

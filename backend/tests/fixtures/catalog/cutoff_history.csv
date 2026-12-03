@@ -1,4 +1,4 @@
-program_code,year,bac_series,last_admitted_score,source_url,verified_on,status,basis
-PA1,2023,D,12.5,https://a.example.test/c1,2026-01-15,official,
-PA1,2022,,12,https://a.example.test/c2,2026-01-15,official,
-PA1,2024,D,18,,,draft,
+program_code,year,bac_series,first_admitted_rank,last_admitted_rank,capacity,is_full,source_url,verified_on,status,basis
+PA1,2023,D,1,450,120,true,https://a.example.test/c1,2026-01-15,official,
+PA1,2022,D,,430,120,true,https://a.example.test/c2,2026-01-15,official,
+PA1,2024,D,1,200,120,false,,,draft,

@@ -58,9 +58,9 @@ def test_list_drafts(api, db):
     assert [x["label"] for x in rows] == ["PA1 2024 D"]
     row = rows[0]
     assert row["status"] == "draft" and row["verified_on"] is None and row["source_url"] is None
-    assert row["last_admitted_score"] == 18.0 and "id" in row and "basis" in row
+    assert row["last_admitted_rank"] == 200 and row["is_full"] is False and "id" in row and "basis" in row
     labels = [x["label"] for x in api.get("/api/admin/entries?table=cutoffs", headers=KEY).json()]
-    assert labels == sorted(labels) and "PA1 2022 all" in labels
+    assert labels == sorted(labels) and "PA1 2022 D" in labels
     assert api.get("/api/admin/entries?table=cutoffs&status=bogus", headers=KEY).status_code == 422
 
 
@@ -86,25 +86,33 @@ def test_estimate_without_basis_422(api, db):
     assert ok.status_code == 200 and ok.json()["basis"] == "Average of 2022-2023"
 
 
-def test_edit_cutoff_score_and_status_changes_orientation(api, db):
+def test_edit_cutoff_rank_and_status_changes_orientation(api, db):
     row = cutoff(db)
-    row.status, row.basis, row.last_admitted_score = "estimate", "guess", 13.0
+    row.status, row.basis, row.last_admitted_rank = "estimate", "guess", 300
     db.commit()
-    body = {"session_id": "session-0001", "bac_series": "D", "lang": "fr",
-            "grades": {"moyenne": "12.8", "math": "12.8", "svt": "12.8"}}
+    body = {"session_id": "session-0001", "bac_series": "D", "lang": "fr", "rank": "440"}
 
     def pa1():
         return next(x for x in api.post("/api/orientation", json=body).json()["results"]
                     if x["code"] == "PA1")
 
     before = pa1()
-    assert before["cutoff_status"] == "estimate"
+    assert before["cutoff_status"] == "estimate" and before["band"] == "unlikely"
     r = api.patch(f"/api/admin/cutoffs/{row.id}",
-                  json={"status": "official", "last_admitted_score": 12.0}, headers=KEY)
-    assert r.status_code == 200 and r.json()["last_admitted_score"] == 12.0
+                  json={"status": "official", "last_admitted_rank": 460, "capacity": 99, "is_full": True,
+                        "first_admitted_rank": 2}, headers=KEY)
+    assert r.status_code == 200 and r.json()["last_admitted_rank"] == 460
+    assert (r.json()["capacity"], r.json()["first_admitted_rank"], r.json()["is_full"]) == (99, 2, True)
     after = pa1()
     assert after["cutoff_status"] == "official"
-    assert after["band"] != before["band"]
+    assert after["band"] == "borderline"
+
+
+def test_unfilled_edit_makes_year_non_limiting(api, db):
+    row = cutoff(db)  # 2023, last rank 450
+    assert api.patch(f"/api/admin/cutoffs/{row.id}", json={"is_full": False}, headers=KEY).status_code == 200
+    db.expire_all()
+    assert cutoff(db).is_full is False
 
 
 def test_unknown_table_404(api):
@@ -113,18 +121,23 @@ def test_unknown_table_404(api):
     assert api.patch("/api/admin/programs/99999", json={"status": "official"}, headers=KEY).status_code == 404
 
 
-def test_score_field_rejected_on_programs(api, db):
+@pytest.mark.parametrize("field", ["last_admitted_rank", "first_admitted_rank", "capacity", "is_full"])
+def test_rank_fields_rejected_on_programs(api, db, field):
     pid = db.query(Program).first().id
-    r = api.patch(f"/api/admin/programs/{pid}", json={"last_admitted_score": 10}, headers=KEY)
+    r = api.patch(f"/api/admin/programs/{pid}", json={field: 10 if field != "is_full" else True}, headers=KEY)
     assert r.status_code == 422
 
 
-@pytest.mark.parametrize("body", [{"name_fr": "x"}, {"status": "bogus"},
-                                  {"last_admitted_score": 21}, {"last_admitted_score": -1},
-                                  {"last_admitted_score": "nan"}])
+@pytest.mark.parametrize("body", [{"name_fr": "x"}, {"status": "bogus"}, {"last_admitted_score": 12},
+                                  {"last_admitted_rank": 0}, {"last_admitted_rank": -1},
+                                  {"last_admitted_rank": "nan"}, {"last_admitted_rank": 12.5},
+                                  {"capacity": -1}, {"first_admitted_rank": 0}, {"is_full": "maybe"},
+                                  {"first_admitted_rank": 9999}])  # first > last (450)
 def test_bad_patch_bodies_422(api, db, body):
     row = cutoff(db)
     assert api.patch(f"/api/admin/cutoffs/{row.id}", json=body, headers=KEY).status_code == 422
+    db.expire_all()
+    assert cutoff(db).last_admitted_rank == 450
 
 
 def test_back_to_draft_keeps_verified_on(api, db):

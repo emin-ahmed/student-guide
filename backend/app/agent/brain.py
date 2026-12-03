@@ -105,11 +105,13 @@ class Brain:
                 "code": r.program_code,
                 "name_fr": p.name_fr if p else None, "name_ar": p.name_ar if p else None,
                 "institution": p.institution_name_fr if p else None,
-                "band": r.band.value, "score": r.score,
-                "cutoff_min": r.cutoff_min, "cutoff_max": r.cutoff_max, "cutoff_status": r.cutoff_status})
+                "band": r.band.value, "student_rank": r.rank,
+                "rank_best": r.rank_best, "rank_worst": r.rank_worst,
+                "filled_years": list(r.filled_years), "unfilled_years": list(r.unfilled_years),
+                "cutoff_status": r.cutoff_status})
         system = (
             "You help a Mauritanian bac holder compare university programs they are already eligible for. "
-            "The list was decided by a rules engine; you may only reorder it and explain. Never add, "
+            "A lower rank is better. The list was decided by a rules engine; you may only reorder it and explain. Never add, "
             "remove or invent programs, and never state facts (fees, deadlines, cutoffs) beyond the data given. "
             f"Write the reasons in {_LANG_NAMES.get(lang, 'French')}. Reply with one JSON object only: "
             '{"order": [program codes, best fit first], "reasons": {code: one or two sentences}}.')

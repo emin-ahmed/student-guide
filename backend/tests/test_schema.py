@@ -43,13 +43,44 @@ def test_chunk_embedding_dimension(db):
         db.flush()
 
 
-def test_cutoff_null_series_is_unique(db):
+def _program(db):
     inst = _inst(db)
     p = Program(code="P1", institution_id=inst.id, status="draft")
     db.add(p)
     db.flush()
-    db.add(CutoffHistory(program_id=p.id, year=2024, bac_series=None, last_admitted_score=10, status="draft"))
+    return p
+
+
+def _cutoff(p, **kw):
+    base = dict(program_id=p.id, year=2024, bac_series="SN", last_admitted_rank=100, is_full=True, status="draft")
+    return CutoffHistory(**{**base, **kw})
+
+
+def test_cutoff_series_year_is_unique(db):
+    p = _program(db)
+    db.add(_cutoff(p))
     db.flush()
-    db.add(CutoffHistory(program_id=p.id, year=2024, bac_series=None, last_admitted_score=11, status="draft"))
+    db.add(_cutoff(p, last_admitted_rank=120))
     with pytest.raises(IntegrityError):
         db.flush()
+
+
+@pytest.mark.parametrize("kw", [
+    {"last_admitted_rank": 0},
+    {"first_admitted_rank": 0},
+    {"capacity": -1},
+    {"first_admitted_rank": 101},  # first > last
+    {"bac_series": None},
+    {"is_full": None},
+])
+def test_cutoff_checks(db, kw):
+    p = _program(db)
+    db.add(_cutoff(p, **kw))
+    with pytest.raises(IntegrityError):
+        db.flush()
+
+
+def test_cutoff_valid_row(db):
+    p = _program(db)
+    db.add(_cutoff(p, first_admitted_rank=1, capacity=0, is_full=False))
+    db.flush()
