@@ -2,7 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 const CORS = { "access-control-allow-origin": "*" };
 const DISCLAIMER_FR =
-  "Basé sur les résultats de 2023–2025. Le score de cette année dépend des choix des étudiants de cette année.";
+  "Basé sur les résultats de 2023–2025. Le seuil de cette année dépend des choix des étudiants de cette année.";
+const DISCLAIMER_AR = "استنادًا إلى نتائج 2023–2025. تعتمد عتبة هذا العام على اختيارات طلاب هذا العام.";
 
 function json(body: unknown, status = 200) {
   return { status, contentType: "application/json", headers: CORS, body: JSON.stringify(body) };
@@ -134,6 +135,14 @@ test("results render bands, per-year rows and disclaimer", async ({ page }) => {
   await expect(eligible.getByText("Éligible au concours / dossier")).toBeVisible();
   await expect(eligible.getByText(/Admission (probable|incertaine|peu probable)/)).toHaveCount(0);
   expect(cap.body).toEqual({ session_id: expect.any(String), bac_series: "M", rank: "150", interests: "", lang: "fr" });
+});
+
+test("arabic disclaimer renders", async ({ page }) => {
+  await setup(page, {
+    orientation: { results: [result({})], explanation_available: true, disclaimer: DISCLAIMER_AR },
+  });
+  await fillAndSubmit(page, "ar");
+  await expect(page.getByText(DISCLAIMER_AR)).toBeVisible();
 });
 
 test("eligible_no_history band label", async ({ page }) => {
