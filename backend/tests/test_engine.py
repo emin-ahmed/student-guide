@@ -194,3 +194,11 @@ def test_single_value_margin_not_used_with_unknown_year():
 
 def test_filled_unfilled_years_default_no_unknown():
     assert one(student(400), rule("A", cutoffs=F3)).unknown_fill_years == ()
+
+
+@pytest.mark.parametrize("recent_years", [0, -1])
+def test_recent_years_must_be_positive(recent_years):
+    with pytest.raises(ValueError):
+        evaluate(student(400), [rule("A", cutoffs=F3)], recent_years=recent_years)
+    with pytest.raises(ValueError):
+        evaluate(student(400), [], recent_years=recent_years)

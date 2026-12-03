@@ -1,7 +1,6 @@
 """Admin API: review drafts, approve them as official/estimate, correct a cutoff's ranks."""
 import secrets
 from datetime import date
-from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -63,7 +62,7 @@ def _label(table: str, row, db: Session) -> str:
     if table == "admission_rules":
         return db.get(Program, row.program_id).code
     if table == "cutoffs":
-        return f"{db.get(Program, row.program_id).code} {row.year} {row.bac_series or 'all'}"
+        return f"{db.get(Program, row.program_id).code} {row.year} {row.bac_series}"
     return row.title or row.file
 
 
@@ -80,8 +79,6 @@ def _blocked_by(table: str, row, db: Session) -> list[str]:
 
 
 def _json(value: Any) -> Any:
-    if isinstance(value, Decimal):
-        return float(value)
     if isinstance(value, date):
         return value.isoformat()
     return value

@@ -81,6 +81,8 @@ class EligibilityResult:
 
 def _select_cutoffs(cutoffs, series: str, recent_years: int) -> list[Cutoff]:
     """One cutoff per year for the student's series, newest `recent_years` years, oldest first."""
+    if recent_years <= 0:  # [-0:] would silently take every year
+        raise ValueError(f"recent_years must be >= 1, got {recent_years}")
     by_year = {c.year: c for c in cutoffs if c.bac_series == series}
     return [by_year[y] for y in sorted(by_year)[-recent_years:]]
 
@@ -142,6 +144,8 @@ def evaluate(
     single_value_margin_pct: float = 0.10,
     single_value_margin_min: int = 5,
 ) -> list[EligibilityResult]:
+    if recent_years <= 0:
+        raise ValueError(f"recent_years must be >= 1, got {recent_years}")
     results = [_evaluate_one(profile, r, recent_years, single_value_margin_pct, single_value_margin_min)
                for r in rules]
     return sorted((r for r in results if r is not None), key=_sort_key)
