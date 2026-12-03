@@ -1,0 +1,20 @@
+# Evaluation question set. Items are added ONLY from user-approved data, and the
+# expected answers are checked by the user before commit. Never edit an expected
+# answer to make a failing run pass without the user's agreement.
+#
+# Item schema (all keys required unless marked optional):
+#   id: unique string, e.g. fr-fact-01
+#   lang: ar | fr
+#   kind: fact | procedure | orientation | unanswerable
+#   question: text sent to the assistant (Hassaniya phrasing allowed for ar)
+#   expected_answer: what a correct answer says (for unanswerable: what is missing)
+#   expected_source_contains: substring that must appear in at least one source URL
+#       of an answered item (may be empty only for kind: unanswerable)
+#   profile: required for kind: orientation, forbidden otherwise
+#       bac_series: str
+#       grades: {moyenne: number, <subject>: number, ...}   # /20
+#       interests: str   (optional)
+#
+# Target: about 30 items, roughly equal ar/fr, at least 5 unanswerable, at least 5
+# orientation, at least 3 Hassaniya-phrased.
+[]

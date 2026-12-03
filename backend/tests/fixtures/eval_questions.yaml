@@ -1,0 +1,21 @@
+# Synthetic fixture for the runner's unit tests. Not real institution data.
+- id: t-fact-1
+  lang: fr
+  kind: fact
+  question: "Question de test ?"
+  expected_answer: "Réponse de test."
+  expected_source_contains: example.test/a
+- id: t-orient-1
+  lang: ar
+  kind: orientation
+  question: "سؤال تجريبي"
+  expected_answer: "جواب تجريبي"
+  expected_source_contains: example.test/b
+  profile:
+    bac_series: X
+    grades: {moyenne: 12, math: 13}
+- id: t-unans-1
+  lang: fr
+  kind: unanswerable
+  question: "Question sans réponse ?"
+  expected_answer: "Aucune donnée."
