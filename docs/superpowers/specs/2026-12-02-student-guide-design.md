@@ -123,3 +123,43 @@ Postgres: catalog tables + pgvector chunks
 - The evaluation set runs as an automated test (`pytest`), with thresholds on correctness, citation and refusal behaviour.
 - Rules-engine unit tests cover eligibility edge cases: wrong series, score exactly on a past cutoff, score between two years' cutoffs, only one year of data, no past results, and exam-based programs.
 - Manual run-through of the five-step demo script in both languages, in the browser.
+
+## Amendment 2026-12-03 — rank-based orientation (user decision)
+
+**What research found.** Bac holders are assigned to programs centrally, by the ministry, on etudiants-mesrs.app.
+- The ministry publishes each program's past results per **bac series** and per year:
+  - the **first and last admitted rank**;
+  - the **capacity**;
+  - whether the program **filled** (`is_full`).
+  This data is on the public page "Données d'orientation" (`/affectations-stats`), served by `GET https://etudiants-mesrs.app/api/affectations/stats/lic/{year}/`. `{year}` = 2026 gives the 2026-2027 intake.
+- No school publishes a scoring formula, and there are no last-admitted averages out of 20.
+- Ranks are counted **within the bac series**. The series codes are `M, SN, TM, TS, LO, LM, LA`.
+
+**Decision (the user's).** Orientation switches from scores to ranks, matching the ministry's own model. The user authorized Claude to fetch the public stats endpoint. Use is read-only, limited to the covered schools; rows enter as `draft`, with the source.
+
+**What changes in this design:**
+- **Student input:** bac series + their **orientation rank in that series**, plus optional interests. Grades are no longer asked for. Students can look their rank up on the ministry platform ("Situer mon rang").
+- **`cutoff_history` holds per year and per series:**
+  - `last_admitted_rank` (required)
+  - `first_admitted_rank`
+  - `capacity`
+  - `is_full`
+  - the usual source, status and basis
+- **`admission_rule`:**
+  - `accepted_series` = the series that had a capacity in the published years (derived, with a basis).
+  - `selection_method = bac_ranking` for ministry-assigned programs.
+  - Weights and minimum average are no longer used.
+- **Bands (lower rank = better), over the 3 most recent years for the student's series:**
+  - A year where the program **did not fill** does not limit: everyone in that series who chose it was admitted.
+  - **Not filled in every recent year:** `likely`.
+  - **Otherwise:**
+    - `likely` if rank ≤ the smallest last-admitted rank among filled years;
+    - `unlikely` if every recent year filled and rank > the largest one;
+    - `borderline` in between.
+  - **One distinct value V, every year filled:** `borderline` within ±max(5, ⌈10% of V⌉) of V (*my call*, the rank analogue of ±0.5/20).
+  - No rows for the series → `eligible_no_history`.
+  - Exam or application file (ESP) → `eligible_to_apply`, as before.
+- **Disclaimer.**
+  - FR: `Basé sur les résultats de {years}. Le seuil de cette année dépend des choix des étudiants de cette année.`
+  - AR: unchanged.
+- **ESP** has no direct bac entry: it is the CNIM exam after a prep cycle or a licence. It stays `eligible_to_apply` with how selection works.
