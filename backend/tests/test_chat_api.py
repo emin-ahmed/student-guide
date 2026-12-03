@@ -96,3 +96,48 @@ def test_profile_from_tool_is_kept_in_session(api):
     post(client, "Mes notes")
     profile = store.get(SID).profile
     assert profile is not None and (profile.bac_series, profile.rank) == ("D", 1234)
+
+
+@pytest.mark.parametrize("lang,expected", [("ar", "لم أتمكن من الإجابة على هذا السؤال. هل يمكنك إعادة صياغته؟"),
+                                           ("fr", "Je n'ai pas pu répondre à cette question. Pouvez-vous la reformuler ?")])
+def test_refusal_gets_localized_fallback_and_is_not_stored(api, lang, expected):
+    from conftest import refusal_response
+    client, ai, store = api
+    ai.responses += [tool_response("query_programs", {"institution_code": "TA"}), refusal_response()]
+    r = post(client, lang=lang)
+    assert r.status_code == 200 and r.json() == {"reply": expected, "sources": []}
+    assert store.get(SID).history == []
+
+
+def test_api_status_error_returns_503_localized(api):
+    import httpx2
+    client, ai, store = api
+    req = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    ai.responses.append(anthropic.InternalServerError("overloaded", response=httpx2.Response(529, request=req),
+                                                      body=None))
+    r = post(client, lang="ar")
+    assert r.status_code == 503 and r.json()["detail"] == AR_503
+    assert store.get(SID).history == []
+
+
+def test_chat_works_when_embedding_model_is_missing(api):
+    """The real dependency (no override): the model is loaded lazily inside search_documents only."""
+    from app.retrieval.embed import LazyEmbedder
+
+    def missing_model():
+        raise OSError("bge-m3 not downloaded")
+
+    client, ai, _ = api
+    app.dependency_overrides[chat_api.get_embedder_dep] = lambda: LazyEmbedder(loader=missing_model)
+    ai.responses += [tool_response("search_documents", {"query": "frais"}, "t1"),
+                     tool_response("query_programs", {"institution_code": "TA"}, "t2"),
+                     text_response("Voici les filières.")]
+    r = post(client, "Quels frais à TA ?")
+    assert r.status_code == 200 and r.json()["reply"] == "Voici les filières."
+    search_result = ai.calls[1]["messages"][-1]["content"][0]
+    assert search_result["is_error"] is True and "document search unavailable" in search_result["content"]
+
+
+def test_default_embedder_dependency_does_not_load_the_model():
+    from app.retrieval.embed import LazyEmbedder
+    assert isinstance(chat_api.get_embedder_dep(), LazyEmbedder)

@@ -2,6 +2,8 @@ import csv
 import json
 from pathlib import Path
 
+import pytest
+
 from app.agent import prompt
 from app.agent.prompt import build_system
 from app.agent.tools import TOOLS, SourceRef, ToolContext, run_tool
@@ -234,3 +236,77 @@ def test_prompt_new_rules():
                  "not publish", "lower rank is better"):
         assert word.lower() in prompt.RULE_ORIENTATION.lower()
     assert "grade" not in prompt.RULE_ORIENTATION.lower().replace("never ask for grades", "")
+
+
+def _ministry_cutoffs(db):
+    """Both visible PA1 cutoffs come from the ministry page: one official, one estimate."""
+    from sqlalchemy import select
+    from app.db.models import CutoffHistory
+    from app.catalog.mesrs import SOURCE_URL
+    rows = db.scalars(select(CutoffHistory).where(CutoffHistory.status == "official")).all()
+    for c in rows:
+        c.source_url = SOURCE_URL
+    rows[0].status, rows[0].basis = "estimate", "estimation"
+    db.flush()
+    return SOURCE_URL
+
+
+def test_ministry_source_kept_once_per_status_with_neutral_title(db):
+    ctx = ctx_for(db, profile=StudentProfile("D", 400))
+    url = _ministry_cutoffs(db)
+    run_tool(ctx, "check_eligibility", {})
+    ministry = [s for s in ctx.sources if s.url == url]
+    assert sorted(s.status for s in ministry) == ["estimate", "official"]  # one per status, labels kept
+    assert {s.title for s in ministry} == {"Plateforme d'orientation du ministère — données d'orientation"}
+    run_tool(ctx, "check_eligibility", {})
+    assert len([s for s in ctx.sources if s.url == url]) == 2  # still deduped on (url, status)
+
+
+def test_ministry_source_title_in_arabic(db):
+    ctx = ctx_for(db, profile=StudentProfile("D", 400))
+    ctx.lang = "ar"
+    url = _ministry_cutoffs(db)
+    run_tool(ctx, "check_eligibility", {})
+    assert {s.title for s in ctx.sources if s.url == url} == {"منصة التوجيه التابعة للوزارة — بيانات التوجيه"}
+
+
+def test_search_documents_without_embedding_model_is_a_tool_error(db):
+    from app.retrieval.embed import LazyEmbedder
+
+    def missing_model():
+        raise OSError("bge-m3 not downloaded")
+
+    ctx = ctx_for(db, LazyEmbedder(loader=missing_model))
+    out, err = run_tool(ctx, "search_documents", {"query": "frais"})
+    assert err is True and "document search unavailable" in json.loads(out)["error"]
+    out, err = run_tool(ctx, "query_programs", {"institution_code": "TA"})  # catalog tools still work
+    assert not err and json.loads(out)["programs"]
+
+
+def test_lazy_embedder_loads_once_and_retries_after_a_failure():
+    from app.retrieval import embed
+    from app.retrieval.embed import EmbedderUnavailable, LazyEmbedder
+    from conftest import FakeEmbedder
+    now, loads, fail = [0.0], [], [True]
+
+    def loader():
+        loads.append(now[0])
+        if fail[0]:
+            raise OSError("offline")
+        return FakeEmbedder()
+
+    lazy = LazyEmbedder(loader=loader, clock=lambda: now[0])
+    assert loads == []  # nothing loaded until the first embed()
+    with pytest.raises(EmbedderUnavailable):
+        lazy.embed(["x"])
+    with pytest.raises(EmbedderUnavailable):
+        lazy.embed(["x"])
+    assert loads == [0.0]  # the failure is remembered, no reload on every request
+    fail[0], now[0] = False, embed.RETRY_AFTER + 1
+    assert len(lazy.embed(["x"])[0]) == 1024
+
+
+def test_prompt_asks_for_plain_text():
+    s = build_system("fr")
+    assert prompt.RULE_PLAIN_TEXT in s
+    assert "**" in prompt.RULE_PLAIN_TEXT and "1." in prompt.RULE_PLAIN_TEXT

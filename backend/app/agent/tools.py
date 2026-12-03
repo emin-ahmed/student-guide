@@ -7,20 +7,25 @@ import json
 import logging
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.catalog import repository as repo
+from app.catalog.mesrs import SOURCE_URL as MINISTRY_STATS_URL
 from app.orientation.engine import EligibilityResult, StudentProfile, evaluate
 from app.orientation.rank import parse_rank
+from app.retrieval.embed import EmbedderUnavailable
 from app.retrieval.search import search
 
 logger = logging.getLogger(__name__)
 
 SEARCH_K = 6
 PROGRAM_LIMIT = 20
+
+# Every ministry cutoff shares one URL; the source list shows it once per status under this title.
+MINISTRY_SOURCE_TITLE = {"fr": "Plateforme d'orientation du ministère — données d'orientation",
+                         "ar": "منصة التوجيه التابعة للوزارة — بيانات التوجيه"}
 
 
 @dataclass
@@ -36,6 +41,7 @@ class ToolContext:
     session: Session
     embedder: object
     profile: StudentProfile | None = None
+    lang: str | None = None  # the student's language, for source titles; None = French
     sources: list[SourceRef] = field(default_factory=list)
     used: list[str] = field(default_factory=list)
     eligibility: list[EligibilityResult] | None = None
@@ -48,8 +54,6 @@ class ToolError(Exception):
 def _default(o):
     if isinstance(o, date):
         return o.isoformat()
-    if isinstance(o, Decimal):
-        return float(o)
     raise TypeError(f"not serializable: {type(o)}")
 
 
@@ -62,8 +66,12 @@ def _iso(d: date | None) -> str | None:
 
 
 def _add_source(ctx: ToolContext, title: str | None, url: str | None, status: str, verified_on: date | None):
-    if not url or any(s.url == url for s in ctx.sources):
+    """Collect a source once per (url, status), so an official and an estimate figure from the
+    same page each keep their label."""
+    if not url or any(s.url == url and s.status == status for s in ctx.sources):
         return
+    if url == MINISTRY_STATS_URL:
+        title = MINISTRY_SOURCE_TITLE.get(ctx.lang or "fr", MINISTRY_SOURCE_TITLE["fr"])
     ctx.sources.append(SourceRef(title or url, url, status, _iso(verified_on)))
 
 
@@ -98,7 +106,11 @@ def _str(args: dict, key: str, required: bool = False) -> str | None:
 
 def _search_documents(ctx: ToolContext, args: dict) -> dict:
     query = _str(args, "query", required=True)
-    hits = search(ctx.session, query, ctx.embedder, k=SEARCH_K, institution_code=_str(args, "institution_code"))
+    try:
+        hits = search(ctx.session, query, ctx.embedder, k=SEARCH_K, institution_code=_str(args, "institution_code"))
+    except EmbedderUnavailable:
+        raise ToolError("document search unavailable; use the catalog tools or give the student the "
+                        "institution contact") from None
     for h in hits:
         _add_source(ctx, h.document_title, h.source_url, h.status, h.verified_on)
     return {"results": [{"text": h.text, "document_title": h.document_title,

@@ -29,6 +29,9 @@ RULE_OFF_TOPIC = (
 RULE_NOT_OFFICIAL = (
     "You are a prototype assistant: never claim to be an official ministry service, and never speak on behalf of "
     "the ministry or an institution.")
+RULE_PLAIN_TEXT = (
+    "The chat shows your reply as plain text: write without Markdown syntax (no **, no #, no tables). "
+    "For steps or lists, start each line with \"1.\", \"2.\" ... or \"- \". Keep replies short.")
 
 DISCLAIMER_FR = ("Basé sur les résultats de {years}. "
                  "Le seuil de cette année dépend des choix des étudiants de cette année.")
@@ -43,7 +46,8 @@ def build_system(lang_hint: str | None) -> str:
         "admission rules, procedures and indexed documents that you reach only through tools.",
         "Rules:",
         *(f"- {r}" for r in (RULE_LANGUAGE, RULE_TOOLS_ONLY, RULE_ESTIMATE, RULE_NO_ANSWER,
-                             RULE_ORIENTATION, RULE_DATA_NOT_INSTRUCTIONS, RULE_OFF_TOPIC, RULE_NOT_OFFICIAL)),
+                             RULE_ORIENTATION, RULE_DATA_NOT_INSTRUCTIONS, RULE_OFF_TOPIC, RULE_NOT_OFFICIAL,
+                             RULE_PLAIN_TEXT)),
         "Disclaimer to include with every orientation answer, in the student's language, "
         "replacing {years} with the years from the tool result:",
         f"FR: {DISCLAIMER_FR}",

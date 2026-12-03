@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.agent.brain import AIUnavailable, Brain
 from app.agent.tools import ToolContext
 from app.db.models import SessionLocal
-from app.retrieval.embed import get_embedder
+from app.retrieval.embed import lazy_embedder
 from app.sessions import sessions
 
 log = logging.getLogger(__name__)
@@ -55,7 +55,9 @@ def get_db():
 
 
 def get_embedder_dep():
-    return get_embedder()  # loads the model lazily, on the first request only
+    # The model loads on the first document search, not here: a missing model must not
+    # break questions the catalog tools can answer.
+    return lazy_embedder
 
 
 @router.post("/chat", response_model=ChatOut)
@@ -63,7 +65,7 @@ def chat(body: ChatIn, brain: Brain = Depends(get_brain), db: Session = Depends(
          embedder=Depends(get_embedder_dep)) -> ChatOut:
     lang = body.lang or "fr"
     state = sessions.get(body.session_id)
-    ctx = ToolContext(session=db, embedder=embedder, profile=state.profile)
+    ctx = ToolContext(session=db, embedder=embedder, profile=state.profile, lang=lang)
     try:
         reply = brain.respond(ctx, list(state.history), body.message, lang=body.lang)
     except AIUnavailable:

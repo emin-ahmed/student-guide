@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     judge_model: str = "claude-haiku-5-5"
     ai_max_tokens: int = 16000  # thinking counts toward max_tokens (claude-api skill default)
 
+    embedder_warmup: bool = True  # load the embedding model in the background at startup
+
     admin_api_key: str = "change-me"
     cors_origins: str = "http://localhost:3001"
 
