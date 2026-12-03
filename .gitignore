@@ -11,3 +11,4 @@ frontend/.next/
 frontend/playwright-report/
 frontend/test-results/
 .claude/worktrees/
+backups/

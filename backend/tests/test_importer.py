@@ -77,10 +77,80 @@ def test_reimport_keeps_approved(db, tmp_path):
     db.refresh(program)
     assert (program.status, program.name_fr) == ("official", "Prog v1")
 
+    # --overwrite alone may not turn the approval back into a draft: refused, nothing written
     report = import_catalog(db, tmp_path, overwrite=True)
-    assert report.skipped == 0
+    assert report.approval_resets == ["program P1: official -> draft"]
+    db.refresh(program)
+    assert (program.status, program.name_fr) == ("official", "Prog v1")
+
+    report = import_catalog(db, tmp_path, overwrite=True, reset_approved=True)
+    assert report.skipped == 0 and report.approval_resets == [] and report.errors == []
     db.refresh(program)
     assert (program.status, program.name_fr) == ("draft", "Prog v2")
+
+
+def test_overwrite_keeps_status_of_approved_rows(db, tmp_path):
+    """--overwrite replaces an approved row's values when the CSV keeps its status."""
+    write(tmp_path, "institutions.csv", "TA,Institut Test A,,,,,,https://a.example.test,,official,")
+    write(tmp_path, "programs.csv", "P1,TA,Prog v1,برنامج,licence,3,fr,,,,,,,draft,")
+    assert import_catalog(db, tmp_path).errors == []
+    write(tmp_path, "institutions.csv", "TA,Institut Test A v2,,,,,,https://a.example.test,,official,")
+    report = import_catalog(db, tmp_path, overwrite=True)
+    assert report.approval_resets == [] and report.errors == [] and report.updated == 2
+    inst = db.scalar(select(Institution).where(Institution.code == "TA"))
+    assert (inst.status, inst.name_fr) == ("official", "Institut Test A v2")
+
+
+def test_overwrite_refuses_every_status_change_of_approved_rows(db, tmp_path):
+    write(tmp_path, "institutions.csv", "TA,Institut Test A,,,,,,,,draft,", "TB,Institut Test B,,,,,,,,draft,")
+    write(tmp_path, "programs.csv", "P1,TA,Prog,برنامج,licence,3,fr,,,,,,,draft,")
+    write(tmp_path, "cutoff_history.csv", "P1,2023,D,,450,120,true,,,draft,")
+    assert import_catalog(db, tmp_path).errors == []
+    inst = db.scalar(select(Institution).where(Institution.code == "TA"))
+    inst.status = "official"
+    cutoff = db.scalar(select(CutoffHistory))
+    cutoff.status, cutoff.basis = "estimate", "estimation"
+    db.commit()
+    write(tmp_path, "institutions.csv", "TA,Institut Test A,,,,,,,,draft,", "TB,Institut Test B v2,,,,,,,,draft,")
+    write(tmp_path, "cutoff_history.csv", "P1,2023,D,,460,120,true,https://a.example.test/c,,official,")
+    for dry_run in (True, False):
+        report = import_catalog(db, tmp_path, overwrite=True, dry_run=dry_run)
+        assert report.approval_resets == ["institution TA: official -> draft",
+                                          "cutoff P1 2023 D: estimate -> official"]
+    db.expire_all()
+    assert db.scalar(select(Institution).where(Institution.code == "TB")).name_fr == "Institut Test B"  # rolled back
+    assert db.scalar(select(CutoffHistory)).last_admitted_rank == 450
+
+
+def test_reset_approved_needs_overwrite(db, tmp_path):
+    with pytest.raises(ValueError):
+        import_catalog(db, tmp_path, reset_approved=True)
+
+
+def test_cli_lists_refused_rows(db, tmp_path, capsys, monkeypatch):
+    from app.catalog import importer
+    import app.db.models as models
+    write(tmp_path, "institutions.csv", "TA,Institut Test A,,,,,,,,draft,")
+    assert import_catalog(db, tmp_path).errors == []
+    db.scalar(select(Institution)).status = "official"
+    db.commit()
+
+    class Ctx:
+        def __enter__(self):
+            return db
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(models, "SessionLocal", lambda: Ctx())
+    assert importer.main([str(tmp_path), "--overwrite"]) == 1
+    err = capsys.readouterr().err
+    assert "institution TA: official -> draft" in err and "--reset-approved" in err
+    with pytest.raises(SystemExit):
+        importer.main([str(tmp_path), "--reset-approved"])
+    assert importer.main([str(tmp_path), "--overwrite", "--reset-approved"]) == 0
+    db.expire_all()
+    assert db.scalar(select(Institution)).status == "draft"
 
 
 def test_missing_folder_is_an_error(db, tmp_path):
