@@ -13,6 +13,10 @@ KINDS = {"fact", "procedure", "orientation", "unanswerable"}
 ACCURACY_MIN = 0.85
 QUESTIONS_PATH = Path(__file__).parent / "questions.yaml"
 REPORT_PATH = Path(__file__).parent / "report.md"
+# claude-haiku-5-5 thinks adaptively by default and thinking counts toward max_tokens
+# (claude-api skill): low effort, with room for thinking plus the short JSON verdict.
+JUDGE_MAX_TOKENS = 2000
+JUDGE_EFFORT = "low"
 
 JUDGE_SYSTEM = (
     "You grade answers of a student-guidance assistant. You get a question, the expected answer "
@@ -49,11 +53,16 @@ def judge(question: str, expected_answer: str, reply: str, client) -> Verdict:
               f"Assistant reply:\n{reply}")
     try:
         response = client.messages.create(
-            model=settings.judge_model, max_tokens=300, system=JUDGE_SYSTEM,
+            model=settings.judge_model, max_tokens=JUDGE_MAX_TOKENS, system=JUDGE_SYSTEM,
+            output_config={"effort": JUDGE_EFFORT},
             messages=[{"role": "user", "content": prompt}])
-        raw = "".join(b.text for b in response.content if getattr(b, "type", "") == "text")
     except Exception as exc:  # noqa: BLE001 - robustness is the contract
         return Verdict(False, False, f"judge call failed: {type(exc).__name__}")
+    if response.stop_reason == "refusal":  # check before reading content (no server fallback on Haiku)
+        return Verdict(False, False, "judge declined to grade (refusal)")
+    if response.stop_reason == "max_tokens":
+        return Verdict(False, False, "judge output cut off (max_tokens)")
+    raw = "".join(b.text for b in response.content if getattr(b, "type", "") == "text")
     return parse_verdict(raw)
 
 
@@ -164,6 +173,8 @@ class Metrics:
         out = []
         if self.answerable == 0 and self.unanswerable == 0:
             out.append("no questions evaluated")
+        elif self.unanswerable == 0:
+            out.append("no unanswerable questions evaluated (refusals untested)")
         if self.answerable and self.accuracy < ACCURACY_MIN:
             out.append(f"accuracy {self.accuracy:.1%} < {ACCURACY_MIN:.0%} ({self.correct}/{self.answerable})")
         if self.answered_without_source:

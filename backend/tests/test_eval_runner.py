@@ -31,6 +31,25 @@ def test_judge_malformed_output_is_incorrect_not_an_error(raw):
     assert v.correct is False and v.refused is False and "unparseable" in v.note
 
 
+def test_judge_request_budget_and_effort():
+    ai = FakeAnthropic([text_response('{"correct": true, "refused": false, "note": "ok"}')])
+    judge("q", "a", "r", ai)
+    call = ai.calls[0]
+    assert call["max_tokens"] >= 2000 and call["output_config"] == {"effort": "low"}
+    assert "fallbacks" not in call  # no server-side fallback on Haiku 5.5
+
+
+def test_judge_checks_stop_reason_before_reading_content():
+    from conftest import refusal_response, response, text_block, thinking_block
+    v = judge("q", "a", "r", FakeAnthropic([refusal_response()]))
+    assert v.correct is False and "refusal" in v.note
+    cut = response("max_tokens", thinking_block(), text_block('{"correct": tr'))
+    v = judge("q", "a", "r", FakeAnthropic([cut]))
+    assert v.correct is False and "max_tokens" in v.note
+    ok = response("end_turn", thinking_block(), text_block('{"correct": true, "refused": false, "note": "n"}'))
+    assert judge("q", "a", "r", FakeAnthropic([ok])) == Verdict(True, False, "n")
+
+
 def test_judge_survives_api_error():
     v = judge("q", "a", "r", FakeAnthropic([RuntimeError("boom")]))
     assert v.correct is False and "failed" in v.note
@@ -98,8 +117,12 @@ def res(id_, correct=True, refused=False, urls=("https://example.test/a",), kind
                       Verdict(correct, refused, "n"), list(outside))
 
 
+def refused_unanswerable(id_="u"):
+    return res(id_, kind="unanswerable", correct=False, refused=True, urls=())
+
+
 def accuracy_set(correct, total):
-    return [res(f"i{n}", correct=n < correct) for n in range(total)]
+    return [res(f"i{n}", correct=n < correct) for n in range(total)] + [refused_unanswerable()]
 
 
 def test_accuracy_boundary_exactly_85_percent_passes():
@@ -125,13 +148,23 @@ def test_unanswerable_not_counted_in_accuracy():
 
 
 def test_orientation_violations_must_be_zero():
-    assert compute_metrics([res("o", kind="orientation")]).failures == []
+    assert compute_metrics([res("o", kind="orientation"), refused_unanswerable()]).failures == []
     m = compute_metrics([res("o", kind="orientation", outside=["PX"])])
     assert m.orientation_violations == ["o:PX"] and m.failures
 
 
 def test_empty_results_do_not_pass():
     assert compute_metrics([]).failures == ["no questions evaluated"]
+
+
+def test_no_unanswerable_items_do_not_pass(tmp_path):
+    m = compute_metrics(accuracy_set(20, 20)[:-1])  # all correct, but refusals never tested
+    assert m.unanswerable == 0 and m.failures == ["no unanswerable questions evaluated (refusals untested)"]
+    path = tmp_path / "report.md"
+    write_report([res("a")], path)
+    assert "Result: FAIL" in path.read_text(encoding="utf-8")
+    write_report([res("a"), refused_unanswerable()], path)
+    assert "Result: PASS" in path.read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------- sources
