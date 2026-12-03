@@ -541,3 +541,195 @@ This is not code. Claude does the research and the user checks every row.
 3. Task 13 set shrinks to 20 questions.
 
 Never cut: status/source labels, Task 2, Task 3's visibility rules.
+
+---
+
+## Amendment A — rank-based orientation (spec amendment 2026-12-03)
+
+These tasks replace the score-based orientation path. They supersede the following, wherever they conflict:
+- Task 2: the grade/score interfaces;
+- Task 3: the `admission_rules`/`cutoff_history` CSV columns, and `required_grades`;
+- Task 8: `grades` input, `/api/required-grades`, the `score`/`cutoff_*`/`missing_grades` fields;
+- Task 11: the grade inputs;
+- Task 12: the cutoffs page's score field;
+- Review Focus items 1–2.
+
+**Global Constraint change.** The FR disclaimer becomes `Basé sur les résultats de {years}. Le seuil de cette année dépend des choix des étudiants de cette année.` The AR disclaimer is unchanged.
+
+**Removed (no dead paths left behind):**
+- `compute_score`
+- `Band.missing_grades`
+- `StudentProfile.grades`
+- `/api/required-grades`
+- `repository.required_grades`
+- the grade parser, which is replaced by a rank parser
+
+### Task 15: Backend — rank model (schema, engine, import, API, tools)
+
+**Files:**
+- Modify:
+  - `backend/app/db/schema.sql`
+  - `backend/app/db/models.py`
+  - `backend/app/orientation/engine.py`
+  - `backend/app/orientation/grades.py` → rename to `backend/app/orientation/rank.py`
+  - `backend/app/catalog/importer.py`
+  - `backend/app/catalog/repository.py`
+  - `backend/app/api/orientation.py`
+  - `backend/app/agent/tools.py`
+  - `backend/app/agent/prompt.py`
+  - `backend/app/api/admin.py` (cutoff editable fields)
+  - `backend/eval/judge.py` (orientation `profile` shape)
+  - `backend/tests/test_eval.py`
+  - affected tests and fixtures
+- Data: change the headers of `backend/data/catalog/admission_rules.csv` and `cutoff_history.csv`. Both are currently header-only.
+
+**Interfaces (Produces):**
+- **Schema.**
+  - `cutoff_history`:
+    - drop `last_admitted_score`;
+    - add `last_admitted_rank integer NOT NULL CHECK (> 0)`, `first_admitted_rank integer NULL CHECK (> 0)`, `capacity integer NULL CHECK (>= 0)`, `is_full boolean NOT NULL`;
+    - `bac_series` becomes `NOT NULL`;
+    - CHECK `first_admitted_rank IS NULL OR first_admitted_rank <= last_admitted_rank`.
+  - `admission_rule`: `weights` and `min_average` are dropped.
+- **CSV headers.**
+  - `cutoff_history.csv`: `program_code,year,bac_series,first_admitted_rank,last_admitted_rank,capacity,is_full,source_url,verified_on,status,basis`. `is_full` is `true` or `false`.
+  - `admission_rules.csv`: `program_code,accepted_series,selection_method,exam_info_fr,exam_info_ar,application_deadline,source_url,verified_on,status,basis`. `accepted_series` is `;`-separated.
+- **Engine types and functions.**
+  - `Cutoff(year: int, bac_series: str, last_rank: int, is_full: bool, status: str, first_rank: int | None = None, capacity: int | None = None, source_url: str | None = None, verified_on: date | None = None)`
+  - `ProgramRule(program_code, accepted_series: frozenset[str], selection_method, cutoffs: tuple[Cutoff, ...])`
+  - `StudentProfile(bac_series: str, rank: int)`. `__post_init__` raises `ValueError` if `rank < 1`.
+  - `EligibilityResult(program_code, band, rank: int | None, years_used, filled_years, unfilled_years, rank_best: int | None, rank_worst: int | None, cutoff_status, cutoffs_used)`
+    - `rank_best` = the smallest last rank among filled years.
+    - `rank_worst` = the largest last rank among filled years, or `None` if any used year was not filled.
+  - `evaluate(profile, rules, recent_years=3, single_value_margin_pct=0.10, single_value_margin_min=5)`
+    - Bands follow the spec amendment.
+    - Order: likely, borderline, eligible_to_apply, eligible_no_history, unlikely.
+    - Within a band, ascending `rank − rank_best`, with `rank_best is None` first.
+- **Rank parser.** `parse_rank(value) -> int` accepts `"1234"`, `"1 234"` and `1234`. It rejects bool, None, blank, non-integers and values < 1 with `ValueError`.
+- **Repository.** `load_rules(session)` builds the new `Cutoff`s, using only visible rows and the existing visibility rules. `list_bac_series` returns the union of `accepted_series` in visible rules.
+- **API.**
+  - `POST /api/orientation` body: `OrientationIn{session_id, bac_series, rank: str | int, interests: str = "", lang}`.
+  - Each `ResultOut` carries `band, rank, years_used, filled_years, unfilled_years, rank_best, rank_worst, cutoff_status, cutoffs` (per-year `{year, last_rank, first_rank, capacity, is_full, status, source_url}`), `reason`.
+  - An invalid rank gives a localized 422:
+    - FR: `Le rang doit être un nombre entier supérieur ou égal à 1.`
+    - AR: `يجب أن تكون الرتبة عددًا صحيحًا أكبر من أو يساوي 1.`
+- **Tools.** The `check_eligibility` tool input is `{bac_series, rank}`. When omitted, the session profile is used. Each cutoff is cited with its own source, as before.
+- **Prompt.** Mentions rank, not grades. Says a lower rank is better, and that a year where the program did not fill means every applicant of that series was admitted.
+
+- [ ] **Step 1: Failing engine tests** (`tests/test_engine.py`, rewritten for ranks). Helper: `rule(code, series="M;SN", method="bac_ranking", cutoffs=[(year, series, last_rank, is_full, status)])`.
+  - `test_wrong_series_excluded`: an LO student against an `M;SN` rule → `[]`.
+  - Filled years 2024:400, 2025:450, 2026:445, series SN:
+    - rank 400 → `likely` (rank_best 400, rank_worst 450);
+    - rank 420 → `borderline`;
+    - rank 450 → `borderline`;
+    - rank 451 → `unlikely`.
+  - `test_unfilled_year_not_limiting`: 2025 filled at 300, 2026 not filled at 500.
+    - rank 300 → `likely`; rank 301 → `borderline`; rank 5000 → `borderline`. It is never `unlikely`.
+    - `rank_worst is None`, `unfilled_years == (2026,)`.
+  - `test_never_filled_is_likely`: every year is unfilled → rank 99999 → `likely`.
+  - `test_single_value_margin`: one filled year at 445, so the margin is max(5, ⌈44.5⌉) = 45.
+    - 400 → `borderline`; 399 → `likely`; 490 → `borderline`; 491 → `unlikely`.
+    - Small value 12 (margin 5): 17 → `borderline`; 18 → `unlikely`; 6 → `likely`.
+  - `test_only_three_most_recent_years`
+  - `test_series_specific_only`: cutoffs for M only, SN student → `eligible_no_history`.
+  - `test_exam_program_eligible_to_apply`
+  - `test_cutoff_status_estimate_if_any_estimate`
+  - `test_ordering`
+  - `test_rank_must_be_positive`: `StudentProfile("SN", 0)` raises.
+  - `test_parse_rank`: `"1 234"` → 1234. `"12.5"`, `"0"`, `""` and `True` raise.
+- [ ] **Step 2:** Run the tests and confirm they fail. Then implement the engine and parser.
+- [ ] **Step 3:** Schema, models, importer and repository.
+  - Update `test_schema.py`, `test_importer.py` and `test_repository.py`. The fixture CSVs use the new headers.
+  - Keep every existing visibility and overwrite test, adapted to the new columns.
+  - New importer tests: `is_full` must be `true`/`false` (anything else is a row error); `first_admitted_rank > last_admitted_rank` is a row error.
+- [ ] **Step 4:** Orientation API, tools, prompt, admin editable cutoff fields (`last_admitted_rank`, `first_admitted_rank`, `capacity`, `is_full`, `status`, `basis`, `source_url`) and the eval profile shape `{bac_series, rank}`.
+  - Update `test_orientation_api.py`: replace the grade tests with `test_rank_with_space_accepted` and `test_rank_invalid_422_localized` (FR and AR).
+  - Update `test_tools.py`, `test_admin_api.py` and `test_eval_runner.py`.
+- [ ] **Step 5:** Run the full backend suite and confirm it all passes. Grep for leftover `grade`, `score`, `weights`, `min_average`, `missing_grades` and `required_grades` in `backend/app` and `backend/tests`. Nothing may remain except English prose unrelated to orientation.
+- [ ] **Step 6: Commit** `feat: rank-based orientation (ministry published ranks)`.
+
+### Task 16: Front end — rank-based orientation and admin cutoffs
+
+**Files:**
+- Modify:
+  - `frontend/src/components/OrientationForm.tsx`
+  - `frontend/src/components/ResultCard.tsx`
+  - `frontend/src/app/[locale]/orientation/page.tsx`
+  - `frontend/src/app/admin/cutoffs/page.tsx`
+  - `frontend/src/lib/api.ts`
+  - `frontend/src/lib/adminApi.ts`
+  - `frontend/src/i18n/messages/{fr,ar}.json`
+  - `frontend/e2e/orientation.spec.ts`
+  - `frontend/e2e/admin.spec.ts`
+
+**Interfaces:** consumes Task 15's API shapes exactly.
+
+- [ ] **Step 1: Form.**
+  - Fields: a bac-series select from `GET /api/bac-series`, a rank number input (integer ≥ 1) and optional interests. Remove the grade inputs and the required-grades fetch.
+  - Hint text:
+    - FR: `Votre rang dans votre série, tel qu'affiché sur la plateforme d'orientation du ministère.`
+    - AR: `رتبتك في شعبتك كما تظهر في منصة التوجيه التابعة للوزارة.`
+  - Series labels: `M` Mathématiques / الرياضيات, `SN` Sciences naturelles / العلوم الطبيعية, `TM` Filière technique / الشعبة التقنية, `TS` Génie électrique / الهندسة الكهربائية, `LO` Lettres originales / الآداب الأصلية, `LM` Lettres modernes / الآداب العصرية, `LA` Langues / اللغات.
+- [ ] **Step 2: Result card.**
+  - Show one row per year used.
+  - A filled year:
+    - FR: `{year} : dernier admis au rang {last_rank} (complet)`
+    - AR: `{year}: آخر مقبول في الرتبة {last_rank} (مكتمل)`
+  - A year that did not fill:
+    - FR: `{year} : places non remplies — tous les candidats de la série admis`
+    - AR: `{year}: لم تكتمل المقاعد — قُبل جميع مترشحي الشعبة`
+  - Each row has its status badge and source link, as in the per-year rows from R12. Keep the band labels and the disclaimer.
+- [ ] **Step 3: Admin cutoffs page.**
+  - Edit `last_admitted_rank`, `first_admitted_rank`, `capacity`, `is_full` (checkbox), `status` and `basis`.
+  - Keep the R10 rule (approval needs an http(s) source) and the R11 rule (`blocked_by`).
+- [ ] **Step 4: e2e.**
+  - Update the orientation specs: series + rank → bands; an invalid rank → localized error; unfilled-year text; RTL in AR.
+  - Update the admin cutoffs spec.
+  - Run `npm run build` and `npx playwright test`; all must pass.
+- [ ] **Step 5: Commit** `feat(frontend): rank-based orientation form and results`.
+
+### Task 17: Ministry rank data → catalog CSVs
+
+**Files:**
+- Create:
+  - `research/mesrs/lic_{2024,2025,2026}.json`: the raw public responses, already downloaded to the scratchpad by the controller.
+  - `backend/app/catalog/mesrs.py`: a converter CLI.
+  - `backend/tests/test_mesrs.py`
+  - `backend/data/catalog/mesrs_program_map.csv`
+- Modify:
+  - `backend/data/catalog/cutoff_history.csv`
+  - `backend/data/catalog/admission_rules.csv`
+  - `backend/data/catalog/programs.csv`: only to add ministry programs missing from the catalog, and to add official AR/FR names where ours are flagged R13.
+  - `research/notes-ministry.md`
+
+**Interfaces:**
+- Consumes the Task 15 CSV headers.
+- `python -m app.catalog.mesrs <json_dir> --map data/catalog/mesrs_program_map.csv --out data/catalog/ [--verified-on 2026-12-03]`
+  - It rewrites `cutoff_history.csv` and the `bac_ranking` rows of `admission_rules.csv` from the JSON.
+  - It is deterministic and idempotent.
+- `mesrs_program_map.csv`: `program_code,mesrs_degree_code,match_basis`. One row per catalog program that appears in the ministry data. `match_basis` says why the match is right (identical names, same faculty).
+- **Each `cutoff_history` row:**
+  - one per (program, year, series) from `ranks[]`;
+  - `year` = the start year of `academic_year` (2026-2027 → 2026);
+  - `status=draft`, `source_url=https://etudiants-mesrs.app/affectations-stats`;
+  - `basis="API publique /api/affectations/stats/lic/{param}/ consultée le {verified_on} ; capacité {capacity}, {n} orientés"`.
+- **Each `admission_rules` row:**
+  - `accepted_series` = the sorted union of series with `capacity > 0` across the fetched years;
+  - `selection_method=bac_ranking`, `status=draft`;
+  - its basis names the years.
+- **ESP:** its programs keep `exam`. The converter never touches non-mapped programs.
+
+- [ ] **Step 1: Converter tests**, with a small JSON fixture:
+  - the mapping is applied;
+  - an unmapped degree is skipped and reported;
+  - `is_full` and ranks are copied exactly;
+  - the year is derived from `academic_year`;
+  - `accepted_series` union, ignoring capacity 0;
+  - the output is idempotent (byte-identical on a second run);
+  - the importer's dry run accepts the output.
+- [ ] **Step 2: Mapping.** Build `mesrs_program_map.csv` for every UNA (`university_code` UNKC) and SupNum degree in the 2026 file. Match by name and faculty.
+  - Where the ministry lists a program the catalog lacks, add it to `programs.csv` as `draft`, with ministry names (AR/FR), `source_url=https://etudiants-mesrs.app/affectations-stats` and a basis.
+  - Where a catalog program is flagged `TRADUCTION À VÉRIFIER (R13)` and the ministry gives the official name, use the ministry name, cite it, and drop the flag.
+  - Never guess a match. If unsure, leave it unmapped and list it in the report.
+- [ ] **Step 3:** Run the converter, then the importer dry run, then the real import with `--overwrite` (the rows are draft). Report the counts per school and per year.
+- [ ] **Step 4: Commit** `data: ministry published ranks 2024–2026 for UNA and SupNum (draft)`.
