@@ -1,0 +1,91 @@
+Source : https://www.esp.mr/admission , https://www.esp.mr/formation , https://www.esp.mr/contact
+Site de l'École Supérieure Polytechnique (application Angular) consulté le 2026-12-03.
+Extrait textuel : chaînes de texte affichées par le site, copiées telles quelles depuis son fichier public https://www.esp.mr/main-IYEJ3TP5.js (versions française et arabe). Aucun texte n'a été reformulé.
+
+===== Admission (FRANÇAIS) =====
+Rejoignez l'excellence en ingénierie
+Processus d'admission
+L'accès en première année du cycle d'ingénieur de l'ESP se fait à travers l'admission au Concours National d'Ingénieurs de Mauritanie (CNIM). Ce concours est ouvert à des étudiants âgés de (26) vingt-six ans au plus selon deux voies :
+Voies d'admission
+Voie 1
+La voie 1 est celle des étudiants inscrits en 2ème année d'un cycle préparatoire aux concours d'ingénieurs, en Mauritanie ou à étranger.
+Voie 2
+La voie 2 est celle des étudiants inscrits en 3ème année d'une licence, en Mauritanie ou à l'étranger.
+Étapes du processus d'admission
+Inscription au concours
+Les candidats doivent s'inscrire en ligne sur le site web de l'ESP pendant la période d'inscription annoncée.
+Épreuves écrites
+Les candidats passent des épreuves écrites dans les matières scientifiques (mathématiques, physique, chimie) et techniques selon leur filière.
+Les candidats présélectionnés après les épreuves écrites sont convoqués pour un entretien avec un jury composé de professeurs et de professionnels.
+Résultats d'admission
+Les résultats d'admission sont publiés sur le site web de l'ESP et les candidats admis sont contactés directement.
+Documents requis pour l'inscription
+Formulaire d'inscription dûment rempli
+Copie de la carte d'identité nationale ou du passeport
+Relevés de notes des deux dernières années d'études
+Certificat de scolarité de l'année en cours
+Deux photos d'identité récentes
+Assurez-vous que tous les documents sont clairs, lisibles et à jour pour faciliter le traitement de votre candidature.
+
+===== Admission (العربية) =====
+انضم إلى التميز في الهندسة
+عملية القبول
+يتم الالتحاق بالسنة الأولى من   سلك  الهندسة في المدرسة العليا متعددة التقنيات من خلال القبول في المسابقة الوطنية للمهندسين في موريتانيا (CNIM). هذه المسابقة مفتوحة للطلاب الذين لا تتجاوز أعمارهم (26) ستة وعشرين عامًا من خلال مسارين:
+مسارات القبول
+المسار الأول
+المسار الأول هو للطلاب المسجلين في السنة الثانية من المعهد  التحضيري لمسابقات المهندسين، في موريتانيا أو في الخارج. 
+المسار الثاني
+المسار الثاني هو للطلاب المسجلين في السنة الثالثة من درجة البكالوريوس، في موريتانيا أو في الخارج.
+خطوات عملية القبول
+التسجيل في المسابقة
+يجب على المرشحين التسجيل عبر الإنترنت على موقع المدرسة العليا متعددة التقنيات خلال فترة التسجيل المعلنة.
+الاختبارات الكتابية
+يخضع المرشحون لاختبارات كتابية في المواد العلمية (الرياضيات، الفيزياء، الكيمياء) والتقنية حسب تخصصهم.
+يتم استدعاء المرشحين المختارين بعد الاختبارات الكتابية لمقابلة مع لجنة مكونة من الأساتذة والمهنيين.
+نتائج القبول
+يتم نشر نتائج القبول على موقع ESP ويتم الاتصال بالمرشحين المقبولين مباشرة.
+المستندات المطلوبة للتسجيل
+نموذج التسجيل مكتمل بشكل صحيح
+نسخة من بطاقة الهوية الوطنية أو جواز السفر
+كشوف درجات آخر سنتين من الدراسة
+شهادة التسجيل للعام الدراسي الحالي
+صورتان شخصيتان حديثتان
+تأكد من أن جميع المستندات واضحة ومقروءة وحديثة لتسهيل معالجة طلبك.
+
+===== Départements (FRANÇAIS) =====
+GC-HE : Génie Civil, Hydraulique et Environnement
+GE : Génie Électrique
+GM : Génie Mécanique
+IRT : Informatique, Réseaux et Télécommunications
+MPG : Mines, Pétrole et Gaz
+SID : Statistique et Ingénierie de Données
+
+===== Départements (العربية) =====
+GC-HE : الهندسة المدنية والهيدروليكية والبيئية
+GE : الهندسة الكهربائية
+GM : الهندسة الميكانيكية
+IRT : علوم الحاسوب والشبكات والاتصالات
+MPG : التعدين والنفط والغاز
+SID : الإحصاء وهندسة البيانات
+
+===== Formations — descriptions (FRANÇAIS) =====
+Génie Civil, Hydraulique et Environnement : Formation d'excellence en génie civil, spécialisée dans la conception, la construction et la gestion d'infrastructures durables, avec un accent sur l'innovation et le développement durable.
+Génie Électrique : Formation de pointe en génie électrique, couvrant l'électronique, l'automatisation et les énergies renouvelables, avec une forte orientation vers les technologies émergentes.
+Génie Mécanique : Formation avancée en génie mécanique, axée sur la conception industrielle, l'automatisation et l'industrie 4.0, intégrant les dernières innovations technologiques.
+Informatique, Réseaux et Télécommunications : Formation d'excellence en informatique et télécommunications, couvrant le développement logiciel, les réseaux, le cloud computing et la cybersécurité.
+Mines, Pétrole et Gaz : Formation spécialisée dans l'exploration et l'exploitation des ressources minières, pétrolières et gazières, avec un accent sur la gestion durable des ressources naturelles.
+Statistique et Ingénierie de Données : Formation innovante en science des données et statistiques, couvrant l'intelligence artificielle, le machine learning et l'analyse prédictive pour les défis modernes.
+
+===== Formations — descriptions (العربية) =====
+الهندسة المدنية : تدريب متميز في الهندسة المدنية، متخصص في تصميم وبناء وإدارة البنية التحتية المستدامة، مع التركيز على الابتكار والتنمية المستدامة.
+الهندسة الكهربائية : تدريب متقدم في الهندسة الكهربائية، يغطي الإلكترونيات والأتمتة والطاقات المتجددة، مع توجه قوي نحو التقنيات الناشئة.
+الهندسة الميكانيكية : تدريب متقدم في الهندسة الميكانيكية، يركز على التصميم الصناعي والأتمتة والصناعة 4.0، مع دمج أحدث الابتكارات التكنولوجية.
+المعلوماتية والشبكات والاتصالات : تدريب متميز في المعلوماتية والاتصالات، يغطي تطوير البرمجيات والشبكات والحوسبة السحابية والأمن السيبراني.
+المناجم والبترول والغاز : تدريب متخصص في استكشاف واستغلال الموارد المعدنية والبترولية والغازية، مع التركيز على الإدارة المستدامة للموارد الطبيعية.
+الإحصاء وهندسة البيانات : تدريب مبتكر في علوم البيانات والإحصاء، يغطي الذكاء الاصطناعي والتعلم الآلي والتحليل التنبؤي للتحديات الحديثة.
+
+===== Contact (FRANÇAIS) =====
+contact_us:{title:"Contactez-nous",address:"Sebkha, Nouakchott, Mauritanie",email:"contact@esp.mr",phone:""}
+
+===== Contact (العربية) =====
+contact_us:{title:"اتصل بنا",address:"سبخة، نواكشوط، موريتانيا",email:"contact@esp.mr",phone:""}

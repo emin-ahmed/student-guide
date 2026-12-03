@@ -33,3 +33,13 @@ Une ligne par lacune : ce qui manque — où j'ai cherché. Recherche du 2026-12
 - UNA — calendrier d'inscription 2026-2027 — communiqués univ-nkc.mr : seul l'avis 2025-2026 (05/10/2025) trouvé.
 - UNA — offres de master (document « (2) » de la série « Offres de formation ») — non trouvé ; seul le volet (1) Licence et études médicales a été publié en 2025.
 - UNA — www.una.mr et fst.una.mr — certificat TLS expiré/invalide ; non consultés.
+
+## ESP
+
+- ESP — résultats / listes d'admis du CNIM (2024-2026) et notes — www.esp.mr (annonces chargées par API, non appelée) ; recherches web FR/AR (résultats parasités par l'ESP de Dakar) : non trouvés.
+- ESP — dates d'inscription au CNIM — page Admission : « pendant la période d'inscription annoncée », sans date.
+- ESP — durée du cycle d'ingénieur — non écrite explicitement (programme par « year1/year2/year3 » sur les pages départements) ; laissée vide.
+- ESP — places par département, frais, langue d'enseignement — site ESP : non publiés.
+- ESP — téléphone — champ vide sur le site ; non trouvé ailleurs (fiche ESP sur mesrs.gov.mr en erreur 500).
+- ESP — règle d'admission — l'accès est par concours (CNIM) après 2e année de prépa ou 3e année de licence ; aucune série de bac ni pondération publiée → pas de ligne `admission_rules` (l'importateur exige `accepted_series` et `weights`).
+- ESP — voie d'accès depuis le bac (prépa IPGEI, orientation ministérielle CNB1 ?) — non documentée sur le site ESP ; ipgei.mr non exploré (hors périmètre des 3 établissements).
