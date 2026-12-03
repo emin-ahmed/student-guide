@@ -55,3 +55,4 @@ Une ligne par lacune : ce qui manque — où j'ai cherché. Recherche du 2026-12
 - MIN — plateforme www.mouadala.gov.mr (formulaire d'équivalence cité par l'arrêté 1611) — sans réponse.
 - MIN — décret 2015-158 en PDF séparé sur fonctionpublique.gov.mr — 404 ; texte lu dans le recueil 2021 à la place.
 - MIN-EQUIVALENCE — étapes et pièces en arabe — source uniquement en français ; colonnes AR vides.
+- MIN — organisme compétent pour l'équivalence académique (poursuite d'études) d'un diplôme étranger — non trouvé ; la CED (Fonction publique) ne couvre, selon le décret 2015-158 art. 2, que les concours/emplois publics et professions réglementées.
