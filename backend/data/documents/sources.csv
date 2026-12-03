@@ -1,0 +1,13 @@
+file,title,institution_code,language,source_url,verified_on,status,basis
+supnum_admission_licence.html,SupNum — Admission en licence (2026-2027),SUPNUM,fr,https://supnum.mr/admission/licence/,2026-12-03,draft,
+supnum_admission_master.html,SupNum — Admission en master (2026-2027),SUPNUM,fr,https://supnum.mr/admission/master/,2026-12-03,draft,
+supnum_frais_bourses.html,"SupNum — Frais, bourses et aides",SUPNUM,fr,https://supnum.mr/admission/frais-bourses/,2026-12-03,draft,
+supnum_admission.html,SupNum — Admission (vue d'ensemble),SUPNUM,fr,https://supnum.mr/admission/,2026-12-03,draft,
+supnum_calendrier_reglement.html,SupNum — Calendrier et règlement des études,SUPNUM,fr,https://supnum.mr/formations/calendrier-reglement/,2026-12-03,draft,
+supnum_licence_dsi.html,SupNum — Licence DSI,SUPNUM,fr,https://supnum.mr/formations/licence-developpement-systemes-informatiques/,2026-12-03,draft,
+supnum_licence_rss.html,SupNum — Licence RSS,SUPNUM,fr,https://supnum.mr/formations/licence-reseaux-systemes-securite/,2026-12-03,draft,
+supnum_licence_dwm.html,SupNum — Licence DWM,SUPNUM,fr,https://supnum.mr/formations/licence-developpement-web-multimedia/,2026-12-03,draft,
+supnum_licence_ids.html,SupNum — Licence IDS,SUPNUM,fr,https://supnum.mr/formations/licence-ingenierie-donnees-statistiques/,2026-12-03,draft,
+supnum_licence_isca.html,SupNum — Licence ISCA,SUPNUM,fr,https://supnum.mr/formations/licence-systemes-connectes-autonomes/,2026-12-03,draft,
+supnum_master_deml.html,SupNum — Master DEML,SUPNUM,fr,https://supnum.mr/formations/master-data-engineering-machine-learning/,2026-12-03,draft,
+supnum_master_cybersecurite.html,SupNum — Master Cybersécurité,SUPNUM,fr,https://supnum.mr/formations/master-cybersecurite/,2026-12-03,draft,
