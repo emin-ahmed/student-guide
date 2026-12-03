@@ -310,3 +310,27 @@ def test_prompt_asks_for_plain_text():
     s = build_system("fr")
     assert prompt.RULE_PLAIN_TEXT in s
     assert "**" in prompt.RULE_PLAIN_TEXT and "1." in prompt.RULE_PLAIN_TEXT
+
+
+def test_search_does_not_wait_long_for_a_load_already_running():
+    import threading
+    from app.retrieval.embed import EmbedderUnavailable, LazyEmbedder
+    from conftest import FakeEmbedder
+    started, release = threading.Event(), threading.Event()
+
+    def slow_loader():
+        started.set()
+        release.wait(5)
+        return FakeEmbedder()
+
+    lazy = LazyEmbedder(loader=slow_loader, load_wait=0.05)
+    warmup = threading.Thread(target=lazy.load)
+    warmup.start()
+    try:
+        assert started.wait(5)  # the warm-up holds the lock
+        with pytest.raises(EmbedderUnavailable, match="still loading"):
+            lazy.embed(["x"])
+    finally:
+        release.set()
+        warmup.join()
+    assert len(lazy.embed(["x"])[0]) == 1024

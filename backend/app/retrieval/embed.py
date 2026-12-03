@@ -8,6 +8,7 @@ from typing import Callable, Protocol
 log = logging.getLogger(__name__)
 
 RETRY_AFTER = 300.0  # seconds before a failed model load is tried again
+LOAD_WAIT = 20.0  # seconds a search waits for a load already running (e.g. the startup warm-up)
 
 
 class Embedder(Protocol):
@@ -45,13 +46,18 @@ class LazyEmbedder:
     """
     dim = 1024
 
-    def __init__(self, loader: Callable[[], Embedder] = get_embedder, clock=time.monotonic):
-        self._loader, self._clock = loader, clock
+    def __init__(self, loader: Callable[[], Embedder] = get_embedder, clock=time.monotonic,
+                 load_wait: float = LOAD_WAIT):
+        self._loader, self._clock, self._load_wait = loader, clock, load_wait
         self._lock = threading.Lock()
         self._failed_at: float | None = None
 
     def load(self) -> Embedder:
-        with self._lock:
+        # A load already running in another thread (a slow download) must not hold a chat turn
+        # past its deadline: wait a little, then report search as unavailable for this turn.
+        if not self._lock.acquire(timeout=self._load_wait):
+            raise EmbedderUnavailable("embedding model still loading")
+        try:
             if self._failed_at is not None and self._clock() - self._failed_at < RETRY_AFTER:
                 raise EmbedderUnavailable("embedding model unavailable (recent load failure)")
             try:
@@ -62,6 +68,8 @@ class LazyEmbedder:
                 raise EmbedderUnavailable(f"embedding model unavailable: {type(exc).__name__}") from exc
             self._failed_at = None
             return model
+        finally:
+            self._lock.release()
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         return self.load().embed(texts)
