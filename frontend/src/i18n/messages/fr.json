@@ -18,7 +18,8 @@
     "networkError": "Impossible de joindre le serveur. Vérifiez votre connexion et réessayez.",
     "you": "Vous",
     "assistant": "Assistant",
-    "genericError": "Une erreur est survenue. Veuillez réessayer."
+    "genericError": "Une erreur est survenue. Veuillez réessayer.",
+    "unavailable": "Le service est momentanément indisponible. Réessayez dans quelques instants."
   },
   "sources": {
     "heading": "Sources",
@@ -62,6 +63,8 @@
     "yourRank": "Votre rang",
     "filled": "{year} : dernier admis au rang {last_rank} (complet)",
     "unfilled": "{year} : places non remplies — tous les candidats de la série admis",
-    "unknownFill": "{year} : dernier admis au rang {last_rank} (remplissage non publié)"
+    "unknownFill": "{year} : dernier admis au rang {last_rank} (remplissage non publié)",
+    "unavailable": "Le service est momentanément indisponible. Réessayez dans quelques instants.",
+    "noSeries": "Aucune donnée d'orientation validée pour le moment."
   }
 }

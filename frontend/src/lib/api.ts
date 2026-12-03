@@ -69,8 +69,31 @@ export class ApiError extends Error {
   }
 }
 
+/** No answer within REQUEST_TIMEOUT_MS: the caller shows the localized "service unavailable". */
+export class ApiTimeoutError extends Error {
+  constructor() {
+    super("request timed out");
+  }
+}
+
+/** A little above the backend's 60 s chat deadline (which answers 503 itself). */
+export const REQUEST_TIMEOUT_MS = 70_000;
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, init); // throws TypeError on network failure
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${API_URL}${path}`, { ...init, signal: controller.signal }); // TypeError on network failure
+    return await readResponse<T>(res);
+  } catch (err) {
+    if (controller.signal.aborted) throw new ApiTimeoutError();
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let detail: string | undefined;
     try {

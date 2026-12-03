@@ -2,12 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Locale, Messages } from "@/i18n";
-import { api, ApiError, getSessionId, type OrientationResponse } from "@/lib/api";
+import { api, ApiError, ApiTimeoutError, getSessionId, type OrientationResponse } from "@/lib/api";
 import ResultCard, { seriesLabel } from "./ResultCard";
 
 export default function OrientationForm({ locale, messages }: { locale: Locale; messages: Messages }) {
   const t = messages.orientation;
-  const [seriesList, setSeriesList] = useState<string[]>([]);
+  const [seriesList, setSeriesList] = useState<string[] | null>(null); // null until loaded
   const [series, setSeries] = useState("");
   const [rank, setRank] = useState("");
   const [interests, setInterests] = useState("");
@@ -52,7 +52,13 @@ export default function OrientationForm({ locale, messages }: { locale: Locale; 
     } catch (err) {
       if (submitId.current !== id) return;
       setResponse(null);
-      setError(err instanceof ApiError ? (err.detail ?? t.genericError) : t.networkError);
+      setError(
+        err instanceof ApiTimeoutError
+          ? t.unavailable
+          : err instanceof ApiError
+            ? (err.detail ?? t.genericError)
+            : t.networkError,
+      );
     } finally {
       if (submitId.current === id) setLoading(false);
     }
@@ -71,7 +77,7 @@ export default function OrientationForm({ locale, messages }: { locale: Locale; 
             className="rounded border border-gray-300 px-3 py-2"
           >
             <option value="">{t.seriesPlaceholder}</option>
-            {seriesList.map((s) => (
+            {(seriesList ?? []).map((s) => (
               <option key={s} value={s}>
                 {seriesLabel(s, messages)}
               </option>
@@ -81,6 +87,11 @@ export default function OrientationForm({ locale, messages }: { locale: Locale; 
         {loadError && (
           <p role="alert" className="text-sm text-gray-800">
             {t.loadError}
+          </p>
+        )}
+        {seriesList?.length === 0 && (
+          <p data-no-series className="text-sm text-gray-800">
+            {t.noSeries}
           </p>
         )}
         <div className="flex flex-col gap-1">

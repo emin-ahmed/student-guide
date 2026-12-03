@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Locale, Messages } from "@/i18n";
-import { api, ApiError, getSessionId, type Source } from "@/lib/api";
+import { api, ApiError, ApiTimeoutError, getSessionId, type Source } from "@/lib/api";
 import SourceList from "./SourceList";
 
 type Turn = { role: "user" | "assistant"; text: string; sources?: Source[]; error?: boolean };
@@ -30,7 +30,12 @@ export default function ChatWindow({ locale, messages }: { locale: Locale; messa
       setInput("");
       setTurns((prev) => [...prev, { role: "assistant", text: res.reply, sources: res.sources }]);
     } catch (err) {
-      const text = err instanceof ApiError ? (err.detail ?? t.genericError) : t.networkError;
+      const text =
+        err instanceof ApiTimeoutError
+          ? t.unavailable
+          : err instanceof ApiError
+            ? (err.detail ?? t.genericError)
+            : t.networkError;
       setTurns((prev) => [...prev, { role: "assistant", text, error: true }]);
     } finally {
       setLoading(false);

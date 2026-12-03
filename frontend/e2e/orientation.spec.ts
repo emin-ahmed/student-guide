@@ -254,3 +254,33 @@ test("stale response is dropped after changing series or rank", async ({ page })
   await page.waitForTimeout(1800);
   await expect(page.locator("[data-result-card]")).toHaveCount(0);
 });
+
+for (const [locale, line] of [
+  ["fr", "Aucune donnée d'orientation validée pour le moment."],
+  ["ar", "لا توجد بيانات توجيه معتمدة حاليًا."],
+] as const) {
+  test(`no approved series shows a localized line instead of an empty list (${locale})`, async ({ page }) => {
+    await page.route("**/api/bac-series", (r) => r.fulfill(json([])));
+    await page.goto(`/${locale}/orientation`);
+    await expect(page.locator("[data-no-series]")).toHaveText(line);
+    await expect(page.getByRole("combobox").locator("option")).toHaveCount(1); // the placeholder only
+  });
+}
+
+test("series list loaded shows no empty-data line", async ({ page }) => {
+  await setup(page);
+  await page.goto("/fr/orientation");
+  await expect(page.getByRole("combobox").locator("option")).toHaveCount(4);
+  await expect(page.locator("[data-no-series]")).toHaveCount(0);
+});
+
+test("orientation request without answer in 70 s shows unavailable (fr)", async ({ page }) => {
+  await page.clock.install();
+  await page.route("**/api/bac-series", (r) => r.fulfill(json(["M", "SN"])));
+  await page.route("**/api/orientation", () => {}); // never answers
+  await fillAndSubmit(page);
+  await page.clock.fastForward(71_000);
+  await expect(page.locator("p[role=alert]")).toHaveText(
+    "Le service est momentanément indisponible. Réessayez dans quelques instants.",
+  );
+});

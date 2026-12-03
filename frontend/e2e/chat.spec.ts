@@ -124,3 +124,25 @@ test("Arabic chat success renders localized badges", async ({ page }) => {
   await expect(page.getByText("تقدير", { exact: true })).toBeVisible();
   await expect(page.getByText("تم التحقق في 2025-02-01")).toBeVisible();
 });
+
+for (const [locale, send, unavailable] of [
+  ["fr", "Envoyer", "Le service est momentanément indisponible. Réessayez dans quelques instants."],
+  ["ar", "إرسال", "الخدمة غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل."],
+] as const) {
+  test(`no answer within 70 s shows the localized unavailable message (${locale})`, async ({ page }) => {
+    await page.clock.install();
+    let requested = false;
+    // the backend never answers: the request is left pending
+    await page.route("**/api/chat", () => {
+      requested = true;
+    });
+    await page.goto(`/${locale}`);
+    await page.getByRole("textbox").fill("Question");
+    await page.getByRole("button", { name: send }).click();
+    await expect.poll(() => requested).toBe(true);
+    await page.clock.fastForward(65_000);
+    await expect(page.locator("[data-chat-error]")).toHaveCount(0); // still waiting at 65 s
+    await page.clock.fastForward(6_000);
+    await expect(page.locator("[data-chat-error]")).toHaveText(unavailable);
+  });
+}
