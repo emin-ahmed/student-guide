@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     ai_model: str = "claude-sonnet-5-5"
     judge_model: str = "claude-haiku-5-5"
-    ai_max_tokens: int = 1500
+    ai_max_tokens: int = 16000  # thinking counts toward max_tokens (claude-api skill default)
 
     admin_api_key: str = "change-me"
     cors_origins: str = "http://localhost:3001"

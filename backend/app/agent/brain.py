@@ -1,6 +1,17 @@
-"""The agent brain: calls the AI model, runs the tools it chooses, returns the reply."""
+"""The agent brain: calls the AI model, runs the tools it chooses, returns the reply.
+
+Model requests follow the claude-api skill for claude-sonnet-5-5 (ruling R21):
+- adaptive thinking (the model default) at effort "low", with max_tokens sized for thinking
+  plus the reply (settings.ai_max_tokens);
+- tool_choice left at its default, "auto" (forced tool use is a 400 on this model);
+- the assistant's response.content is sent back unchanged: thinking blocks (also the text the
+  model writes between tool calls) must be passed back as they came, never rebuilt or dropped;
+- server-side refusal fallback (beta server-side-fallback-2026-07-01, fallbacks="default"), and
+  stop_reason is checked for "refusal" before any content is read.
+"""
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 
 import anthropic
@@ -12,12 +23,17 @@ from app.config import settings
 from app.orientation.engine import EligibilityResult
 
 log = logging.getLogger(__name__)
+CHAT_DEADLINE = 60.0  # wall clock for one student turn, every tool round included
+CALL_TIMEOUT = 30.0  # per model request
+CALL_RETRIES = 2  # SDK retries per request, reduced when the deadline leaves no room
 RANK_TIMEOUT = 8.0  # ranking is optional: fail fast, no retries
 MAX_STEPS = 6  # tool rounds per student turn
+EFFORT = "low"  # chat and ranking are routine routes (ruling R21)
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
 class AIUnavailable(Exception):
-    """The AI service could not be reached or answered with an error."""
+    """The AI service could not be reached, answered with an error, or ran out of time."""
 
 
 @dataclass
@@ -50,41 +66,66 @@ def _first_json_object(text: str) -> dict | None:
     return None
 
 
-def _block_to_dict(block) -> dict:
-    """Turn a response block back into the format the API accepts as input."""
-    if block.type == "text":
-        return {"type": "text", "text": block.text}
-    if block.type == "tool_use":
-        return {"type": "tool_use", "id": block.id, "name": block.name, "input": block.input}
-    return {"type": "text", "text": ""}
+def _text_of(response) -> str:
+    """The reply text: text blocks only, read by type (a response can start with thinking blocks)."""
+    return "".join(b.text for b in response.content if b.type == "text").strip()
+
+
+def _create(client, **kwargs):
+    """One model request at low effort, with server-side refusal fallback."""
+    return client.beta.messages.create(
+        betas=[FALLBACK_BETA], fallbacks="default", output_config={"effort": EFFORT}, **kwargs)
+
+
+def _log_refusal(response, route: str) -> None:
+    details = getattr(response, "stop_details", None)
+    log.warning("AI declined the %s request (category=%s)", route, getattr(details, "category", None))
 
 
 class Brain:
-    def __init__(self, client=None):
+    def __init__(self, client=None, clock=time.monotonic):
         self.client = client or anthropic.Anthropic(api_key=settings.anthropic_api_key,
-                                                    max_retries=2, timeout=30.0)
+                                                    max_retries=CALL_RETRIES, timeout=CALL_TIMEOUT)
+        self.clock = clock
+
+    def _client_within(self, deadline: float):
+        """The client, with a timeout and retry count that fit in the time left before deadline."""
+        remaining = deadline - self.clock()
+        if remaining <= 0:
+            raise AIUnavailable("chat deadline exceeded")
+        timeout = min(CALL_TIMEOUT, remaining)
+        retries = max(0, min(CALL_RETRIES, int(remaining // timeout) - 1))
+        return self.client.with_options(timeout=timeout, max_retries=retries)
 
     def respond(self, ctx: ToolContext, history: list[dict], user_message: str,
                 lang: str | None = None) -> AgentReply:
+        """Run one student turn. Raises AIUnavailable on API errors and after CHAT_DEADLINE seconds.
+        An empty reply text means the turn produced no usable answer (refusal, too many steps)."""
         system = build_system(lang)
         messages = [*history, {"role": "user", "content": user_message}]
+        deadline = self.clock() + CHAT_DEADLINE
         try:
             for _ in range(MAX_STEPS):
-                response = self.client.messages.create(
-                    model=settings.ai_model, max_tokens=settings.ai_max_tokens,
-                    system=system, tools=TOOLS, messages=messages)
+                response = _create(self._client_within(deadline), model=settings.ai_model,
+                                   max_tokens=settings.ai_max_tokens, system=system, tools=TOOLS,
+                                   messages=messages)
+                if response.stop_reason == "refusal":  # check before reading any content
+                    _log_refusal(response, "chat")
+                    return AgentReply(text="", sources=[], tools_used=ctx.used)
                 if response.stop_reason != "tool_use":
-                    text = "".join(b.text for b in response.content if b.type == "text").strip()
-                    return AgentReply(text=text, sources=ctx.sources, tools_used=ctx.used)
+                    if response.stop_reason == "max_tokens":
+                        log.warning("Chat reply hit max_tokens (%s)", settings.ai_max_tokens)
+                    return AgentReply(text=_text_of(response), sources=ctx.sources, tools_used=ctx.used)
 
-                messages.append({"role": "assistant", "content": [_block_to_dict(b) for b in response.content]})
+                # Append the turn unchanged (thinking, text, tool_use and fallback blocks alike).
+                messages.append({"role": "assistant", "content": response.content})
                 results = []
                 for block in response.content:
                     if block.type == "tool_use":
                         result, is_error = run_tool(ctx, block.name, block.input)
                         results.append({"type": "tool_result", "tool_use_id": block.id,
                                         "content": result, "is_error": is_error})
-                messages.append({"role": "user", "content": results})
+                messages.append({"role": "user", "content": results})  # every result in one message
         except anthropic.APIError as exc:  # connection, timeout and status errors
             log.warning("AI service unavailable: %s", exc)
             raise AIUnavailable(str(exc)) from exc
@@ -119,13 +160,16 @@ class Brain:
         user = json.dumps({"student_interests": interests or "(none given)", "programs": items},
                           ensure_ascii=False)
         try:
-            response = self.client.with_options(timeout=RANK_TIMEOUT, max_retries=0).messages.create(
-                model=settings.ai_model, max_tokens=settings.ai_max_tokens, system=system,
-                messages=[{"role": "user", "content": user}])
+            response = _create(self.client.with_options(timeout=RANK_TIMEOUT, max_retries=0),
+                               model=settings.ai_model, max_tokens=settings.ai_max_tokens, system=system,
+                               messages=[{"role": "user", "content": user}])
         except anthropic.APIError as exc:
             log.warning("AI service unavailable for ranking: %s", exc)
             raise AIUnavailable(str(exc)) from exc
-        text = "".join(b.text for b in response.content if b.type == "text")
+        if response.stop_reason == "refusal":  # check before reading any content
+            _log_refusal(response, "ranking")
+            raise AIUnavailable("ranking declined")
+        text = _text_of(response)
         data = _first_json_object(text)
         if data is None or not isinstance(data.get("order"), list):
             log.warning("Ranking reply was not usable JSON: %.200r", text)

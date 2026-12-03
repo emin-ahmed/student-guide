@@ -52,27 +52,53 @@ def fake_embedder():
 from types import SimpleNamespace  # noqa: E402
 
 
+def _usage():
+    return SimpleNamespace(input_tokens=100, output_tokens=20)
+
+
+def text_block(text):
+    return SimpleNamespace(type="text", text=text)
+
+
+def thinking_block(thinking="", signature="sig-1"):
+    """A thinking block as Sonnet 5.5 returns it (text omitted by default, signature kept)."""
+    return SimpleNamespace(type="thinking", thinking=thinking, signature=signature)
+
+
+def tool_use_block(name, tool_input, id="toolu_1"):
+    return SimpleNamespace(type="tool_use", id=id, name=name, input=tool_input)
+
+
+def response(stop_reason, *blocks, stop_details=None):
+    return SimpleNamespace(stop_reason=stop_reason, content=list(blocks), stop_details=stop_details,
+                           usage=_usage())
+
+
 def text_response(text):
-    return SimpleNamespace(stop_reason="end_turn",
-                           content=[SimpleNamespace(type="text", text=text)],
-                           usage=SimpleNamespace(input_tokens=100, output_tokens=20))
+    return response("end_turn", text_block(text))
 
 
 def tool_response(name, tool_input, id="toolu_1"):
-    return SimpleNamespace(stop_reason="tool_use",
-                           content=[SimpleNamespace(type="tool_use", id=id, name=name, input=tool_input)],
-                           usage=SimpleNamespace(input_tokens=100, output_tokens=20))
+    return response("tool_use", tool_use_block(name, tool_input, id))
+
+
+def refusal_response(category="general_harms"):
+    """A policy decline: HTTP 200, stop_reason "refusal", content empty (declined before output)."""
+    return response("refusal", stop_details=SimpleNamespace(type="refusal", category=category, explanation=None))
 
 
 class FakeAnthropic:
     """Scripted stand-in for anthropic.Anthropic: pops responses from a queue, records calls.
-    An Exception in the queue is raised instead of returned."""
+    An Exception in the queue is raised instead of returned; a callable is called with the
+    request kwargs and its result used (e.g. to advance a fake clock).
+    client.messages and client.beta.messages are the same recorder."""
 
     def __init__(self, responses=()):
         self.responses = list(responses)
         self.calls = []
         self.options = []
         self.messages = self
+        self.beta = SimpleNamespace(messages=self)
 
     def with_options(self, **kwargs):
         self.options.append(kwargs)
@@ -82,6 +108,8 @@ class FakeAnthropic:
         # snapshot: the brain keeps appending to the same list
         self.calls.append({**kwargs, "messages": [dict(m) for m in kwargs["messages"]]})
         item = self.responses.pop(0)
+        if callable(item):
+            item = item(kwargs)
         if isinstance(item, Exception):
             raise item
         return item
