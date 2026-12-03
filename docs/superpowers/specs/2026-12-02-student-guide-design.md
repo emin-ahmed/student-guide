@@ -163,3 +163,18 @@ Postgres: catalog tables + pgvector chunks
   - FR: `Basé sur les résultats de {years}. Le seuil de cette année dépend des choix des étudiants de cette année.`
   - AR: unchanged.
 - **ESP** has no direct bac entry: it is the CNIM exam after a prep cycle or a licence. It stays `eligible_to_apply` with how selection works.
+
+### Amendment 2026-12-03b — unpublished capacities (ruling R19, from the Task 17 review)
+- **What the 2025 data shows.** The ministry left most capacities at **0** in 2025 while still placing students. There, 0 means "capacity not published". Its `is_full` (placed ≥ capacity) then carries no information. In 2024, in 2026, and in 2025 rows with a published capacity, `is_full == (placed ≥ capacity)` holds exactly.
+- **Storage.** A source capacity of 0 with students placed is stored as `capacity = NULL` and `is_full = NULL`, which means **fill unknown**. The basis says so. The raw JSON stays in `research/mesrs/`.
+- **Bands.** A year with unknown fill:
+  - limits `likely`: its last rank counts towards the best (smallest) rank;
+  - can never by itself make a program `unlikely`, so `rank_worst` is `None` when any used year is unknown or unfilled;
+  - is never "filled" for the single-value margin rule.
+
+  Results report `unknown_fill_years` alongside `filled_years` and `unfilled_years`.
+- **Accepted series.** A series counts as accepted if it had a published capacity > 0 **or** at least one placed student in the fetched years.
+- **Display.** A year with unknown fill shows:
+  - FR: `{year} : dernier admis au rang {last_rank} (remplissage non publié)`
+  - AR: `{year}: آخر مقبول في الرتبة {last_rank} (لم يُنشر اكتمال المقاعد)`
+- **ESP (ruling R18).** ESP gets no bac-orientation rule: bac holders cannot sit the CNIM exam directly. ESP is answered through the chat and the procedures. Demo step 3 shows the UNA and SupNum bands; asking the chat how to reach ESP covers ESP.
