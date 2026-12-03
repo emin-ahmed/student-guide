@@ -6,6 +6,7 @@ from pathlib import Path
 
 import yaml
 
+from app.agent.gateway import Gateway
 from app.config import settings
 
 LANGS = {"ar", "fr"}
@@ -47,14 +48,14 @@ def parse_verdict(raw: str) -> Verdict:
         return Verdict(False, False, f"judge output unparseable: {raw[:200]!r}")
 
 
-def judge(question: str, expected_answer: str, reply: str, client) -> Verdict:
+def judge(question: str, expected_answer: str, reply: str, client, gateway: Gateway = Gateway()) -> Verdict:
     """Grade `reply`. Never raises: any judge failure yields correct=False with a note."""
     prompt = (f"Question:\n{question}\n\nExpected answer:\n{expected_answer}\n\n"
               f"Assistant reply:\n{reply}")
     try:
         response = client.messages.create(
-            model=settings.judge_model, max_tokens=JUDGE_MAX_TOKENS, system=JUDGE_SYSTEM,
-            output_config={"effort": JUDGE_EFFORT},
+            model=gateway.model(settings.judge_model), max_tokens=JUDGE_MAX_TOKENS, system=JUDGE_SYSTEM,
+            output_config={"effort": JUDGE_EFFORT}, **gateway.extras(),
             messages=[{"role": "user", "content": prompt}])
     except Exception as exc:  # noqa: BLE001 - robustness is the contract
         return Verdict(False, False, f"judge call failed: {type(exc).__name__}")

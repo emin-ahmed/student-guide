@@ -9,7 +9,7 @@ Stack: FastAPI backend (`backend/`), Next.js 15 frontend (`frontend/`), Postgres
 
 ## Requirements
 
-Docker, Python 3.11+, Node 18.18 or newer (Next.js 15), an Anthropic API key.
+Docker, Python 3.11+, Node 18.18 or newer (Next.js 15), an Anthropic API key or an OpenRouter key.
 
 ## Setup (top to bottom)
 
@@ -37,7 +37,11 @@ cp ../.env.example .env      # .env must live in backend/
 the backend (and every `python -m app...` command below) from `backend/`. `.env` is
 git-ignored; never commit it. Edit it and set:
 
-- `ANTHROPIC_API_KEY`: your key.
+- `ANTHROPIC_API_KEY`: your key. An Anthropic key (`sk-ant-...`) calls Anthropic directly. An
+  OpenRouter key (`sk-or-...`) is recognised by its prefix and goes through OpenRouter's
+  Anthropic-compatible API (`app/agent/gateway.py`): same models under OpenRouter's names
+  (`anthropic/claude-sonnet-5.5`), routing pinned to Anthropic as provider, and no Anthropic
+  server-side fallback beta. Nothing else to set.
 - `ADMIN_API_KEY`: any secret other than the placeholder `change-me` (the admin API rejects it).
 
 Defaults already match the Docker setup (`DATABASE_URL`, `TEST_DATABASE_URL`,
@@ -181,7 +185,7 @@ which stays empty until the data is approved):
 ```bash
 cd backend
 EVAL_DATABASE_URL=postgresql+psycopg://guide:guide@localhost:5434/guide \
-EVAL_ANTHROPIC_API_KEY=sk-... RUN_EVAL=1 pytest tests/test_eval.py
+EVAL_ANTHROPIC_API_KEY=sk-... RUN_EVAL=1 pytest tests/test_eval.py   # sk-ant-... or sk-or-...
 ```
 
 It writes `backend/eval/report.md`. One command for all three:

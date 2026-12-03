@@ -20,7 +20,7 @@ pytestmark = [pytest.mark.eval,
 
 @pytest.fixture(scope="module")
 def results():
-    import anthropic
+    from app.agent.gateway import Gateway
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
 
@@ -39,8 +39,9 @@ def results():
     if not db_url or not key:
         pytest.fail("set EVAL_DATABASE_URL and EVAL_ANTHROPIC_API_KEY for the evaluation run")
 
-    client = anthropic.Anthropic(api_key=key, max_retries=2, timeout=60.0)
-    brain, embedder, engine = Brain(client), get_embedder(), create_engine(db_url)
+    gateway = Gateway.for_key(key)  # an OpenRouter key (sk-or-...) goes through OpenRouter
+    client = gateway.client(key, max_retries=2, timeout=60.0)
+    brain, embedder, engine = Brain(client, gateway=gateway), get_embedder(), create_engine(db_url)
     out: list[ItemResult] = []
     with Session(engine) as db:
         app.dependency_overrides[chat_api.get_brain] = lambda: brain
@@ -62,7 +63,7 @@ def results():
                 r = http.post("/api/chat", json={"session_id": sid, "message": item.question, "lang": item.lang})
                 assert r.status_code == 200, f"{item.id}: chat {r.status_code} {r.text}"
                 body = r.json()
-                verdict = judge(item.question, item.expected_answer, body["reply"], client)
+                verdict = judge(item.question, item.expected_answer, body["reply"], client, gateway)
                 out.append(ItemResult(item, body["reply"], [s["url"] for s in body["sources"]], verdict, outside))
         finally:
             app.dependency_overrides.clear()

@@ -6,8 +6,9 @@ Model requests follow the claude-api skill for claude-sonnet-5-5 (ruling R21):
 - tool_choice left at its default, "auto" (forced tool use is a 400 on this model);
 - the assistant's response.content is sent back unchanged: thinking blocks (also the text the
   model writes between tool calls) must be passed back as they came, never rebuilt or dropped;
-- server-side refusal fallback (beta server-side-fallback-2026-07-01, fallbacks="default"), and
-  stop_reason is checked for "refusal" before any content is read.
+- server-side refusal fallback (beta server-side-fallback-2026-07-01, fallbacks="default") when
+  calling Anthropic directly, and stop_reason is checked for "refusal" before any content is read.
+An OpenRouter key routes the same requests through OpenRouter (see app/agent/gateway.py).
 """
 import json
 import logging
@@ -16,6 +17,7 @@ from dataclasses import dataclass, field
 
 import anthropic
 
+from app.agent.gateway import Gateway
 from app.agent.prompt import build_system
 from app.agent.tools import TOOLS, SourceRef, ToolContext, run_tool
 from app.catalog.repository import ProgramView
@@ -71,8 +73,10 @@ def _text_of(response) -> str:
     return "".join(b.text for b in response.content if b.type == "text").strip()
 
 
-def _create(client, **kwargs):
-    """One model request at low effort, with server-side refusal fallback."""
+def _create(client, gateway: Gateway, **kwargs):
+    """One model request at low effort; server-side refusal fallback when calling Anthropic directly."""
+    if gateway.openrouter:
+        return client.messages.create(output_config={"effort": EFFORT}, **gateway.extras(), **kwargs)
     return client.beta.messages.create(
         betas=[FALLBACK_BETA], fallbacks="default", output_config={"effort": EFFORT}, **kwargs)
 
@@ -83,8 +87,9 @@ def _log_refusal(response, route: str) -> None:
 
 
 class Brain:
-    def __init__(self, client=None, clock=time.monotonic):
-        self.client = client or anthropic.Anthropic(api_key=settings.anthropic_api_key,
+    def __init__(self, client=None, clock=time.monotonic, gateway: Gateway | None = None):
+        self.gateway = gateway or Gateway.for_key(settings.anthropic_api_key)
+        self.client = client or self.gateway.client(settings.anthropic_api_key,
                                                     max_retries=CALL_RETRIES, timeout=CALL_TIMEOUT)
         self.clock = clock
 
@@ -106,7 +111,8 @@ class Brain:
         deadline = self.clock() + CHAT_DEADLINE
         try:
             for _ in range(MAX_STEPS):
-                response = _create(self._client_within(deadline), model=settings.ai_model,
+                response = _create(self._client_within(deadline), self.gateway,
+                                   model=self.gateway.model(settings.ai_model),
                                    max_tokens=settings.ai_max_tokens, system=system, tools=TOOLS,
                                    messages=messages)
                 if response.stop_reason == "refusal":  # check before reading any content
@@ -160,8 +166,8 @@ class Brain:
         user = json.dumps({"student_interests": interests or "(none given)", "programs": items},
                           ensure_ascii=False)
         try:
-            response = _create(self.client.with_options(timeout=RANK_TIMEOUT, max_retries=0),
-                               model=settings.ai_model, max_tokens=settings.ai_max_tokens, system=system,
+            response = _create(self.client.with_options(timeout=RANK_TIMEOUT, max_retries=0), self.gateway,
+                               model=self.gateway.model(settings.ai_model), max_tokens=settings.ai_max_tokens, system=system,
                                messages=[{"role": "user", "content": user}])
         except anthropic.APIError as exc:
             log.warning("AI service unavailable for ranking: %s", exc)
