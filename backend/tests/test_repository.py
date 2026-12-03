@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from sqlalchemy import select
 
 from app.catalog.importer import import_catalog
@@ -121,3 +123,25 @@ def test_institution_contacts_visible_only(db):
                          "website": "https://a.example.test", "contact_phone": None,
                          "contact_email": None}
     assert institution_contacts(db, []) == {}
+
+
+@pytest.mark.parametrize("question", [
+    "التسجيل في الجامعة", "كيف يتم التسجيل في الجامعة؟",
+    "inscription à l'université", "Comment faire mon inscription à l'université ?"])
+def test_find_procedures_matches_any_content_token(db, question):
+    assert import_catalog(db, FIXTURES).errors == []
+    assert [p.code for p in find_procedures(db, question)] == ["PR1"]
+
+
+def test_find_procedures_ranks_by_matched_tokens(db):
+    assert import_catalog(db, FIXTURES).errors == []
+    # "diplome" matches PR2 only, "inscription" and "universite" match PR1: PR1 first
+    assert [p.code for p in find_procedures(db, "inscription université diplôme")] == ["PR1", "PR2"]
+    assert [p.code for p in find_procedures(db, "équivalence du diplôme ou inscription")] == ["PR2", "PR1"]
+    assert find_procedures(db, "le la de") != []  # stopwords only: no filter
+
+
+def test_query_programs_text_matches_any_token(db):
+    assert import_catalog(db, FIXTURES).errors == []
+    assert {p.code for p in query_programs(db, text="licence pour les étudiants")} >= {"PA1"}
+    assert query_programs(db, text="astronomie") == []

@@ -9,26 +9,10 @@ from sqlalchemy.orm import Session
 from app.catalog.repository import VISIBLE_STATUSES
 from app.db.models import Chunk, Document, Institution
 from app.retrieval.embed import Embedder
-from app.retrieval.text import normalize
+from app.retrieval.text import STOPWORDS, normalize, query_tokens  # noqa: F401 (re-exported)
 
 CANDIDATES = 20  # per ranking
 RRF_K = 60
-
-_FR_STOPWORDS = """le la les de des du un une et en au aux pour par comment quel quelle quels quelles est sont
-ce ces que qui quoi dans sur avec je tu il elle on nous vous mon ma mes son sa ses qu ou où"""
-_AR_STOPWORDS = """في من على الى إلى عن ما ماذا هي هو هل كيف متى اين أين او أو و ان أن إن التي الذي هذا هذه
-ذلك تلك مع"""
-STOPWORDS = frozenset(normalize(w) for w in (_FR_STOPWORDS + " " + _AR_STOPWORDS).split())
-
-
-def query_tokens(query: str) -> list[str]:
-    """Distinct content tokens of a normalized query: no stopwords, no 1-char tokens."""
-    seen: dict[str, None] = {}
-    for tok in re.findall(r"\w+", normalize(query)):
-        if len(tok) >= 2 and tok not in STOPWORDS:
-            seen.setdefault(tok)
-    return list(seen)
-
 
 @dataclass
 class ChunkHit:

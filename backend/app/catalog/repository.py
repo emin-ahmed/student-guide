@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import AdmissionRule, CutoffHistory, Institution, Procedure, Program
 from app.orientation.engine import Cutoff, ProgramRule, SelectionMethod
-from app.retrieval.text import normalize
+from app.retrieval.text import normalize, query_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -60,9 +60,23 @@ def _split(raw: str | None, sep: str) -> list[str]:
     return [p.strip() for p in (raw or "").split(sep) if p.strip()]
 
 
-def _matches(query: str, *fields: str | None) -> bool:
+def _match_count(tokens: list[str], *fields: str | None) -> int:
+    """How many of the query's content tokens appear in the fields (normalized substring match)."""
     haystack = normalize(" ".join(f for f in fields if f))
-    return all(token in haystack for token in normalize(query).split())
+    return sum(token in haystack for token in tokens)
+
+
+def _best_matches(text: str | None, rows, fields, limit: int | None = None) -> list:
+    """Rows matching any content token of text (stopwords ignored), most matched tokens first,
+    ties in the query's order. Without text, or with stopwords only, every row matches."""
+    if not text:
+        return list(rows)[:limit]
+    tokens = query_tokens(text)
+    if not tokens:
+        return list(rows)[:limit]
+    scored = [(n, row) for row in rows if (n := _match_count(tokens, *fields(row)))]
+    scored.sort(key=lambda pair: -pair[0])
+    return [row for _, row in scored][:limit]
 
 
 def _program_view(program: Program, inst: Institution) -> ProgramView:
@@ -88,15 +102,10 @@ def query_programs(session: Session, institution_code: str | None = None, text: 
         stmt = stmt.where(Institution.code == institution_code)
     if degree_level:
         stmt = stmt.where(Program.degree_level == degree_level)
-    views = []
-    for program, inst in session.execute(stmt):
-        if text and not _matches(text, program.name_fr, program.name_ar, program.description_fr,
-                                 program.description_ar, inst.name_fr, inst.name_ar):
-            continue
-        views.append(_program_view(program, inst))
-        if len(views) >= limit:
-            break
-    return views
+    rows = _best_matches(text, session.execute(stmt).all(), lambda r: (
+        r[0].name_fr, r[0].name_ar, r[0].description_fr, r[0].description_ar, r[1].name_fr, r[1].name_ar),
+        limit)
+    return [_program_view(program, inst) for program, inst in rows]
 
 
 def get_programs(session: Session, codes: list[str]) -> dict[str, ProgramView]:
@@ -116,9 +125,7 @@ def find_procedures(session: Session, text: str, institution_code: str | None = 
     if institution_code:
         stmt = stmt.where(Institution.code == institution_code)
     views = []
-    for proc, inst in session.execute(stmt):
-        if not _matches(text, proc.name_fr, proc.name_ar):
-            continue
+    for proc, inst in _best_matches(text, session.execute(stmt).all(), lambda r: (r[0].name_fr, r[0].name_ar)):
         views.append(ProcedureView(
             code=proc.code, institution_code=inst.code if inst else None,
             name_fr=proc.name_fr, name_ar=proc.name_ar,
