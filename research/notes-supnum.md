@@ -61,3 +61,5 @@ Noms publiés uniquement en français ; traduction arabe faite par Claude :
 - Procédure SUPNUM-REINSCRIPTION : التسجيل وإعادة التسجيل للسنة الجامعية 2026-2027 بالمعهد العالي للرقمنة
 
 (Le nom arabe de l'institut, « المعهد العالي للرقمنة », n'est pas une traduction : il vient du décret 2021-208.)
+
+Mise à jour 2026-12-03 : les noms arabes des 5 licences (DSI, RSS, DWM, IDS, ISCA) sont désormais ceux publiés par le ministère (API publique des rangs d'orientation, voir notes-ministry.md) ; le drapeau R13 est levé pour ces 5 lignes. Il reste sur les masters et les procédures.
