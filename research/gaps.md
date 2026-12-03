@@ -19,3 +19,17 @@ Une ligne par lacune : ce qui manque — où j'ai cherché. Recherche du 2026-12
 - SUPNUM masters — langue d'enseignement — non indiquée sur les fiches DEML et Cybersécurité.
 - SUPNUM — pièces à fournir pour l'inscription en L1 — page Admission en licence : non listées.
 - SUPNUM — date limite de candidature master — page master : seulement « résultats et inscription du 13 au 27 octobre 2026 » ; pas de date limite de dépôt.
+
+## UNA (Université de Nouakchott)
+
+- UNA — séries de bac admises par licence — univ-nkc.mr (pages Licence, Inscription, communiqués, étudiants, 12 pages de communiqués parcourues), flsh/fsje/iup.una.mr, PDF « Offres de formation » 2025 : non publiées (seul l'ancien site IUP 2021 cite les bacs C et D).
+- UNA — méthode / formule d'orientation par licence — mêmes sources : non publiée. Pas de règle d'admission créée.
+- UNA — seuils ou listes d'orientés 2024-2026 par licence — mêmes sources + recherches web FR/AR : non trouvés (orientation faite par le ministère ; voir section transversale).
+- UNA — places (capacité d'accueil) par licence — PDF 2025 et site : non publiées.
+- UNA — frais d'inscription annuels — site et avis d'inscription 2025-2026 : non publiés.
+- UNA — langue d'enseignement par licence — PDF 2025 : non indiquée.
+- UNA — numéro de téléphone — page contact univ-nkc.mr : aucun (seulement info.un@univ-nkc.mr) ; le +222 12 34 56 78 de fsje.una.mr est un numéro factice de gabarit, non repris.
+- UNA — pièces à fournir à l'inscription — avis 2025-2026 : non listées (inscription en ligne via Tasjil/KHIDMATY).
+- UNA — calendrier d'inscription 2026-2027 — communiqués univ-nkc.mr : seul l'avis 2025-2026 (05/10/2025) trouvé.
+- UNA — offres de master (document « (2) » de la série « Offres de formation ») — non trouvé ; seul le volet (1) Licence et études médicales a été publié en 2025.
+- UNA — www.una.mr et fst.una.mr — certificat TLS expiré/invalide ; non consultés.
